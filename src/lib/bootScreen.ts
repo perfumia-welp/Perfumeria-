@@ -5,7 +5,11 @@
  * Never waits for its own animation.
  */
 /** The untouched element from index.html, so a later wait shows the very same screen. */
-const original = document.getElementById("boot")?.cloneNode(true)
+const original = import.meta.env.SSR
+  ? undefined
+  : (document.getElementById("boot")?.cloneNode(true) as HTMLElement | undefined)
+// A page that arrived with its content (server HTML) starts with the screen off.
+original?.classList.remove("is-done")
 
 /** Brings the startup screen back for a wait with nothing else to show. */
 export function showBootScreen() {

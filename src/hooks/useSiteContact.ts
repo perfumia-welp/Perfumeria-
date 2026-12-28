@@ -13,6 +13,11 @@ import {
 let loaded: SiteContact | null = null
 let pending: Promise<SiteContact | null> | null = null
 
+/** Server only (src/ssr): the contact details the next render shows. */
+export function primeSiteContact(contact: SiteContact) {
+  loaded = contact
+}
+
 function readOnce() {
   pending ??= fetchSiteContact()
     .then((contact) => (loaded = contact))

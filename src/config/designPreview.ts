@@ -15,4 +15,4 @@ const REVIEW_PREVIEW_HOST = /\.workers\.dev$/i
 export const designPreview =
   import.meta.env.DEV ||
   import.meta.env.VITE_ENABLE_DESIGN_PREVIEW === "true" ||
-  REVIEW_PREVIEW_HOST.test(window.location.hostname)
+  (!import.meta.env.SSR && REVIEW_PREVIEW_HOST.test(window.location.hostname))

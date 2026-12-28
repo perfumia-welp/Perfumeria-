@@ -45,6 +45,16 @@ export interface ProductRepository {
   /** Fetches one product's detail once; later calls reuse it. */
   loadDetail(productId: number): Promise<void>
   getDetail(productId: number, locale: Locale): Product | undefined
+  /**
+   * Server only (src/ssr): shows exactly this catalogue, and these product
+   * details as already loaded, in place of anything held before.
+   */
+  prime(snapshot: CatalogSnapshot, detailRows: WelpProduct[]): void
+  /**
+   * Details the server sent with the page. Shown at once; the first
+   * loadDetail() of each still asks the company, in the background.
+   */
+  seed(detailRows: WelpProduct[]): void
   /** Live products left out because their company data was malformed. */
   readonly skipped: number
 }
@@ -102,6 +112,8 @@ export function createProductRepository(options: {
     | undefined
   const details = new Map<number, Record<Locale, Product>>()
   const pending = new Map<number, Promise<void>>()
+  /** Details from the server's HTML that this visit has not refreshed yet. */
+  const seeded = new Set<number>()
   let full: Promise<void> | undefined
 
   const setJoin = (
@@ -156,6 +168,16 @@ export function createProductRepository(options: {
     skipped = bad
     state = { complete: true, total: catalog.en.length + bad, failed: false }
     options.onChange?.()
+  }
+
+  const hold = (rows: WelpProduct[]) => {
+    for (const row of rows) {
+      try {
+        details.set(row.id, normalizeBoth(row))
+      } catch {
+        // Malformed detail: the page shows the listing instead.
+      }
+    }
   }
 
   const repository: ProductRepository = {
@@ -240,7 +262,9 @@ export function createProductRepository(options: {
       return loaded[locale]
     },
     loadDetail(productId) {
-      if (options.source === "mock" || details.has(productId)) return Promise.resolve()
+      if (options.source === "mock" || (details.has(productId) && !seeded.has(productId)))
+        return Promise.resolve()
+      const refresh = seeded.delete(productId)
       let request = pending.get(productId)
       if (!request) {
         request = options
@@ -252,10 +276,26 @@ export function createProductRepository(options: {
           .finally(() => pending.delete(productId))
         pending.set(productId, request)
       }
+      if (refresh) {
+        // Already shown: a failed refresh keeps what the page came with.
+        request.catch(() => {})
+        return Promise.resolve()
+      }
       return request
     },
     getDetail(productId, locale) {
       return details.get(productId)?.[locale]
+    },
+    prime(snapshot, detailRows) {
+      details.clear()
+      useSnapshot(snapshot)
+      hold(detailRows)
+    },
+    seed(detailRows) {
+      const added = detailRows.filter((row) => !details.has(row?.id))
+      hold(added)
+      for (const row of added) if (details.has(row?.id)) seeded.add(row.id)
+      options.onChange?.()
     },
   }
   return repository

@@ -3,6 +3,7 @@ import { applySelection, localizedText, OPTION_SEPARATOR, optionPriceRange } fro
 import { featuredOrder, offerCarousel } from "./products/merchandising"
 import { loadSupplemental } from "./products/supplemental"
 import { fetchWelpCatalog, fetchWelpFirstPage, fetchWelpProduct } from "./products/welp"
+import type { WelpProduct } from "./products/adapter"
 import { LIVE_CATALOG } from "@/config/catalog"
 import { LIVE_PRODUCT_GENDER } from "@/config/productGender"
 import { catalog as mockCatalog, featuredProductIds, priceRanges as mockPriceRanges } from "@/data/catalog"
@@ -202,6 +203,14 @@ let loading: Promise<void> | undefined
 export function initializeCatalog() {
   loading ??= repository.load().catch((error) => { loading = undefined; throw error })
   return loading
+}
+/** Server only (src/ssr): the catalogue and product details the next render shows. */
+export function primeCatalog(snapshot: CatalogSnapshot, details: WelpProduct[]) {
+  if (productSource === "live") repository.prime(snapshot, details)
+}
+/** Product details that came with the server's HTML (lib/serverPage.tsx). */
+export function seedProductDetails(rows: WelpProduct[]) {
+  if (productSource === "live") repository.seed(rows)
 }
 export function getCatalog(locale: Locale = DEFAULT_LOCALE): Product[] {
   return repository.getCatalog(locale)

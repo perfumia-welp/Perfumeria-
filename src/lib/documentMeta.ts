@@ -1,12 +1,12 @@
 /*
- * Per-route document metadata, updated on navigation. index.html carries the
- * defaults for crawlers that do not run JavaScript.
+ * Per-route document metadata, updated on navigation. The server sends the
+ * same values in the page's HTML (src/ssr); index.html carries the defaults.
  *
  * Canonical, hreflang and Open Graph URLs use the public site address
  * (config/site.ts, or VITE_SITE_URL) in production builds, so a preview or
  * temporary host never declares itself canonical. The dev server uses its own
  * origin. Which URL is canonical, which pages are indexable and which have a
- * translation is decided per route in SiteLayout (lib/seo.ts holds the rules).
+ * translation is decided per route in lib/pageSeo.ts (lib/seo.ts holds the rules).
  */
 
 import { SEO } from "@/config/site"
@@ -33,7 +33,7 @@ export interface DocumentMeta {
 }
 
 /** The origin canonical URLs are written with. */
-export const siteOrigin = import.meta.env.DEV
+export const siteOrigin = import.meta.env.DEV && !import.meta.env.SSR
   ? window.location.origin
   : (import.meta.env.VITE_SITE_URL || SEO.siteUrl).replace(/\/+$/, "")
 
@@ -43,10 +43,31 @@ export const siteOrigin = import.meta.env.DEV
  * only added to Cloudflare builds; this keeps the preview out of search
  * results even if a build ever goes out without it.
  */
-const temporaryPreviewHost = /\.workers\.dev$/i.test(window.location.hostname)
+const temporaryPreviewHost =
+  !import.meta.env.SSR && /\.workers\.dev$/i.test(window.location.hostname)
 
 /** Absolute URL on the public site for an app path ("/products" → "https://…/products"). */
 export const absoluteUrl = (path: string) => new URL(path, siteOrigin).href
+
+/** The robots rule of a page. */
+export const robotsContent = (indexable: boolean) =>
+  indexable && !temporaryPreviewHost
+    ? "index, follow, max-image-preview:large"
+    : "noindex, follow"
+
+/** The page in each language, as [hreflang, absolute URL]. */
+export const alternateLinks = ({ en, ar }: AlternatePaths) =>
+  (
+    [
+      ["en", en],
+      ["ar", ar],
+      ["x-default", en],
+    ] as const
+  ).map(([hreflang, path]) => ({ hreflang, href: absoluteUrl(path) }))
+
+/** Absolute social preview image; the site's own when the page has none. */
+export const socialImage = (image?: string) =>
+  absoluteUrl(image ?? `${import.meta.env.BASE_URL}${SEO.socialImage.slice(1)}`)
 
 function upsertMeta(
   attribute: "name" | "property",
@@ -70,16 +91,11 @@ function setAlternates(alternates: AlternatePaths | null) {
     .querySelectorAll('link[rel="alternate"][hreflang]')
     .forEach((link) => link.remove())
   if (!alternates) return
-  const entries: Array<[string, string]> = [
-    ["en", alternates.en],
-    ["ar", alternates.ar],
-    ["x-default", alternates.en],
-  ]
-  for (const [hreflang, path] of entries) {
+  for (const { hreflang, href } of alternateLinks(alternates)) {
     const link = document.createElement("link")
     link.rel = "alternate"
     link.hreflang = hreflang
-    link.href = absoluteUrl(path)
+    link.href = href
     document.head.append(link)
   }
 }
@@ -95,13 +111,7 @@ export function setDocumentMeta({
 }: DocumentMeta) {
   document.title = title
   upsertMeta("name", "description", description)
-  upsertMeta(
-    "name",
-    "robots",
-    indexable && !temporaryPreviewHost
-      ? "index, follow, max-image-preview:large"
-      : "noindex, follow",
-  )
+  upsertMeta("name", "robots", robotsContent(indexable))
   upsertMeta("property", "og:title", title)
   upsertMeta("property", "og:description", description)
   upsertMeta("property", "og:locale", ogLocale[locale])
@@ -110,11 +120,7 @@ export function setDocumentMeta({
     "og:locale:alternate",
     ogLocale[locale === "ar" ? "en" : "ar"],
   )
-  upsertMeta(
-    "property",
-    "og:image",
-    absoluteUrl(image ?? `${import.meta.env.BASE_URL}${SEO.socialImage.slice(1)}`),
-  )
+  upsertMeta("property", "og:image", socialImage(image))
   setAlternates(canonicalPath === null ? null : alternates)
 
   let canonical = document.head.querySelector<HTMLLinkElement>(

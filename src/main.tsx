@@ -4,7 +4,8 @@ import "./index.css"
 import App from "./App"
 import { fallBackToOriginalImages } from "./lib/imageFallback"
 import { initMetaPixel } from "./lib/metaPixel"
-import { prefetchPages } from "./router/router"
+import { keepServerControls, readyToTakeOver, TakeOver } from "./lib/serverPage"
+import { prefetchPages } from "./router/routes"
 import { initializeCatalog } from "./services/catalog"
 
 // Start the catalogue now, in parallel with React's first render, rather than
@@ -14,10 +15,22 @@ fallBackToOriginalImages()
 // Meta Pixel queue now; Meta's script itself only once the page has loaded.
 initMetaPixel()
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>,
-)
+const root = document.getElementById("root")!
+const start = (app: React.ReactNode) =>
+  ReactDOM.createRoot(root).render(<React.StrictMode>{app}</React.StrictMode>)
+
+// With the page's content already in the HTML, the app replaces it once it can
+// show the same page. Without it (private pages, SEO_HTML=off), it starts now.
+const ready = readyToTakeOver(root)
+if (ready)
+  void ready.then(() => {
+    keepServerControls(root)
+    start(
+      <TakeOver>
+        <App />
+      </TakeOver>,
+    )
+  })
+else start(<App />)
 
 window.addEventListener("load", prefetchPages, { once: true })

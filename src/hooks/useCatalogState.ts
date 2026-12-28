@@ -12,6 +12,10 @@ import {
  * its state. Include `version` in memo dependencies over catalogue data.
  */
 export function useCatalogState() {
-  const version = useSyncExternalStore(subscribeCatalog, getCatalogVersion)
+  const version = useSyncExternalStore(
+    subscribeCatalog,
+    getCatalogVersion,
+    getCatalogVersion,
+  )
   return { ...getCatalogState(), available: isCatalogAvailable(), version }
 }

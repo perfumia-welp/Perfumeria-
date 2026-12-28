@@ -2,7 +2,11 @@ import { useEffect, useState, type ReactNode } from "react"
 import { stripLocale } from "../../i18n/locales"
 import { dismissBootScreen, showBootScreen } from "../../lib/bootScreen"
 import { showsBeforeCatalog } from "../../router/paths"
-import { initializeCatalog, productSource } from "../catalog"
+import {
+  initializeCatalog,
+  isCatalogAvailable,
+  productSource,
+} from "../catalog"
 import DevCatalogBadge from "./DevCatalogBadge"
 
 /** A visit that starts on a page that can show before the catalogue (the URL as it opened). */
@@ -21,7 +25,9 @@ function startsWithoutCatalog() {
  */
 export default function CatalogGate({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
-    productSource === "mock" ? "ready" : "loading",
+    // Already loaded when the app replaces a page the server sent: no loading
+    // screen in between (lib/serverPage.tsx).
+    productSource === "mock" || isCatalogAvailable() ? "ready" : "loading",
   )
   const [attempt, setAttempt] = useState(0)
   // Fixed for the visit: navigating must never unmount the site mid-load.
@@ -29,7 +35,7 @@ export default function CatalogGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (productSource === "mock") return
     let active = true
-    setStatus("loading")
+    if (!isCatalogAvailable()) setStatus("loading")
     initializeCatalog().then(
       () => {
         if (active) setStatus("ready")

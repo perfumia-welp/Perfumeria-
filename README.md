@@ -17,7 +17,7 @@ Bilingual (English / Arabic) luxury perfume storefront. React 19 + Vite 8 single
 | Start command | `npm start` (= `node server.mjs`; entry file `server.mjs`) |
 | App base path | `/` (serve from the domain root) |
 
-`server.mjs` (Express) serves the Vite build in `dist/`, answers every app route with `index.html` (see Deep links), and handles the form API:
+`server.mjs` (Express) serves the Vite build in `dist/`, answers every page with real HTML and a real status code (see Page HTML), and handles the form API:
 
 - `POST /api/contact` — contact form (including `?topic=wholesale` and `?topic=track-order`), emailed to the store through Titan SMTP. Validated server-side, honeypot field, rate limited per visitor in memory (8 per 15 minutes), 32 KB body limit.
 - `POST /api/newsletter` — footer newsletter sign-up. Validated server-side, honeypot field, rate limited per visitor in memory (6 per 15 minutes), 4 KB body limit. Adds the address to the private Supabase list through `subscribe_newsletter()` and answers `{ "ok": true }` whether the address is new or already on the list, so the form cannot reveal who is subscribed. No email is sent and no IP address is stored.
@@ -25,7 +25,7 @@ Bilingual (English / Arabic) luxury perfume storefront. React 19 + Vite 8 single
 
 Every response from the app carries security headers (`server/securityHeaders.mjs`): a Content-Security-Policy built from what the site loads (inline scripts allowed only by their SHA-256 hash, read from the deployed `dist/index.html`), HSTS (one year, this host only), `X-Frame-Options: DENY` plus CSP `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` and `Cross-Origin-Opener-Policy: same-origin`. Adding a third-party script, image host or API means adding its origin there. Hostinger's static layer answers a few top-level files itself (`robots.txt`, `sitemap.xml`, `favicon.svg`, `social-preview.png`), without these headers; they are not pages.
 
-Server tests (no email is sent; the mail transport and the subscriber list are faked): `npm run test:server`.
+Server tests (no email is sent; the mail transport and the subscriber list are faked): `npm run test:server`. Page HTML tests (builds the real renderer into a temporary folder, no network): `npm run test:seo`.
 
 ### Environment variables (server only, read at runtime)
 
@@ -44,6 +44,7 @@ Set these in Hostinger's environment variables for the web app. They are never i
 | `TRUST_PROXY` | Optional. Proxies in front of the app (default `1`), so the rate limit sees each visitor's address. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Optional until the newsletter is closed to direct calls (`supabase/pending/newsletter-server-only/README.md`). Secret, never `VITE_`. |
 | `CSP_MODE` | Optional. `enforce` (default), `report-only` or `off`. `report-only` is the emergency switch if the Content-Security-Policy ever blocks something: change it and restart, no rebuild needed. |
+| `SEO_HTML` | Optional. `off` answers every page with `index.html` and 200, as before Page HTML existed. Any other value, or none, keeps it on. Change it and restart, no rebuild needed. |
 
 The visitor's address is only the Reply-To; mail is always sent from `MAIL_FROM` to `MAIL_TO`.
 
@@ -64,11 +65,24 @@ Vite writes these values into the browser bundle when it builds, so set them in 
 
 Copy `.env.example` to `.env.local` for local work. `.env.local` is git-ignored and must stay that way. If the Supabase values are missing, the site still builds, but sign-in, accounts and order history show "not available".
 
-### Deep links (SPA fallback)
+### Page HTML
 
-Every route is client-side: `/products`, `/products/product-13143`, `/about`, `/contact`, `/sign-in`, `/account`, `/ar/products`, `/ar/products/product-13143`, and so on. The server must answer unknown paths with `index.html`.
+`server.mjs` sends each page with its title, description, canonical, hreflang, structured data and content already in the HTML (`server/seoPages.mjs`). The page is rendered by `build/seo/entry.js`, which `npm run build` makes from the site's own routes and components (`src/ssr/entry.tsx`), so there is no second list of pages and no second copy of any text. `build/` must be deployed together with `dist/`.
 
-`server.mjs` does this on the Node.js web app, with the same rules as below. `public/.htaccess` (copied to `dist/.htaccess` by the build) does it for static Apache/LiteSpeed hosting:
+| Status | When |
+| --- | --- |
+| 200 | Every page of the site. Bag, checkout, account, sign-in, wishlist and search results also carry `noindex`; the private ones are sent without content. |
+| 404 | No such page, guide or product. A product missing from the list is checked with Welp first. |
+| 503 | A page that shows products while the catalogue cannot be read or looks incomplete (under 80% of the usual number of products). The body is still the ordinary app, so visitors can keep using the site. Pages without products stay 200. |
+
+- **In the browser:** the server's page stays on screen until the app can show the same page, then the app replaces it in one step and removes the server's structured data (`src/lib/serverPage.tsx`). A button pressed or an option picked before that is repeated in the app.
+- **Switch:** `SEO_HTML=off` and a restart. The startup log says `page HTML on` or `off`.
+- **Safety net:** if `build/seo` is missing or a page fails to render, that request gets `index.html` with 200 and the reason is logged.
+- **Copied files:** `src/foundation/` holds unchanged copies from LUX Foundation; `SOURCE.json` has the commit and checksums.
+
+### Deep links (static hosting)
+
+On static hosting without `server.mjs`, every route is client-side: `/products`, `/products/product-13143`, `/about`, `/contact`, `/sign-in`, `/account`, `/ar/products`, `/ar/products/product-13143`, and so on. The host must answer unknown paths with `index.html`. `public/.htaccess` (copied to `dist/.htaccess` by the build) does this for Apache/LiteSpeed:
 
 - real files are served as-is
 - a missing `/assets/…` file returns a true 404
@@ -83,7 +97,7 @@ Hosts that ignore `.htaccess` need an equivalent "rewrite to /index.html" rule.
 - **Sitemap:** `npm run build` first runs `scripts/seo/generate-sitemap.mjs` (the `prebuild` script). It reads the live catalogue and writes `public/sitemap.xml` and the `Sitemap:` line of `public/robots.txt`. If the catalogue cannot be read, the existing sitemap is kept and the build continues. Run it on its own with `npm run seo:sitemap`. Arabic product URLs are listed only once a product has our own Arabic name in Supabase `product_metadata`.
 - **robots.txt:** `public/robots.txt` allows everything and points to the sitemap. Private pages (bag, checkout, account, sign-in, password pages, wishlist) and search results are kept out of results by a `noindex` robots meta tag on the page itself, not by robots.txt.
 - **Indexing switch:** `.figma/make/site.json` → `robots.index` must stay `true` for the production site. `false` adds `noindex, nofollow` to every page and a `Disallow: /` robots.txt. Use it only for a private staging host.
-- **Rendering:** titles, canonicals, hreflang and JSON-LD are written by the app in the browser (`src/components/layout/SiteLayout.tsx`, `src/lib/seo.ts`). Google renders JavaScript; crawlers that do not see only the static defaults in `index.html`.
+- **Rendering:** titles, canonicals, hreflang and JSON-LD come from one set of rules (`src/lib/pageSeo.ts`, `src/lib/seo.ts`), used by the server for the page's HTML and by the app in the browser. With `SEO_HTML=off`, only the browser writes them.
 
 ## Development
 
@@ -92,6 +106,7 @@ npm ci
 npm run dev           # http://localhost:8443
 npm run typecheck
 npm run test:products # catalogue adapter / repository unit tests
+npm run test:seo      # page HTML and status codes
 npm run build:mock    # production build against the mock catalogue (audits)
 ```
 

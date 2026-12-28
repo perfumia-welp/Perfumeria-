@@ -1,0 +1,8 @@
+{
+  "about": "Files copied unchanged from LUX Foundation. Never edit them here: change them in the foundation, copy the new version, then update commit and sha256. server/seoPages.test.mjs fails when a copy differs.",
+  "source": "lux-foundation",
+  "commit": "03a8541921596db0e9def5e9365f88ac880fbdd1",
+  "files": {
+    "src/foundation/seo/head.ts": "7dedf5f5d5ace3805387beed231fb3bc6b8ab6e259cb76c7d0e92416b4d8f7d0"
+  }
+}

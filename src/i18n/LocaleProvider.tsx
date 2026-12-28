@@ -5,14 +5,9 @@ import {
   type ReactNode,
 } from "react"
 import type { createBrowserRouter } from "react-router"
-import { I18nContext } from "./i18nContext"
-import {
-  localeDirection,
-  localeFromParam,
-  localizePath,
-  type Locale,
-} from "./locales"
-import { getMessages, hasMessages } from "./messages"
+import { I18nContext, createI18nValue } from "./i18nContext"
+import { localeFromParam, type Locale } from "./locales"
+import { hasMessages } from "./messages"
 
 type AppRouter = ReturnType<typeof createBrowserRouter>
 
@@ -42,23 +37,14 @@ export default function LocaleProvider({
   const locale = useSyncExternalStore(router.subscribe, () =>
     routeLocale(router),
   )
-  const dir = localeDirection(locale)
+  const value = useMemo(() => createI18nValue(locale), [locale])
+  const { dir } = value
 
   useLayoutEffect(() => {
     const root = document.documentElement
     root.lang = locale
     root.dir = dir
   }, [locale, dir])
-
-  const value = useMemo(
-    () => ({
-      locale,
-      dir,
-      t: getMessages(locale),
-      localize: (href: string) => localizePath(href, locale),
-    }),
-    [locale, dir],
-  )
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>
 }

@@ -1,0 +1,512 @@
+/*
+ * Tests for the server's page HTML (server/seoPages.mjs, src/ssr/entry.tsx).
+ * Run with `npm run test:seo`. Builds the real page renderer into a temporary
+ * folder first, so the site's own components, texts and routes are tested.
+ * Nothing is read from the network: the catalogue and product details are
+ * made up here.
+ */
+import assert from "node:assert/strict"
+import crypto from "node:crypto"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import { after, before, describe, test } from "node:test"
+import { fileURLToPath, pathToFileURL } from "node:url"
+import { build } from "vite"
+import { guides } from "../src/data/guides/index.ts"
+import { orderPath, paths } from "../src/router/paths.ts"
+import { createApp } from "./app.mjs"
+import { CatalogUnavailableError } from "./catalogCache.mjs"
+import { createSeoPages, ProductMissingError } from "./seoPages.mjs"
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), "perfumira-seo-"))
+const distDir = path.join(temp, "dist")
+fs.mkdirSync(distDir)
+
+const SHELL = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Shell title</title>
+    <script>window.early = 1</script>
+    <style>#boot { opacity: 0 }</style>
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Perfumira" />
+    <meta property="og:image" content="https://perfumira.net/social-preview.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="stylesheet" crossorigin href="/assets/index-1.css">
+    <meta name="description" content="Shell description">
+    <meta property="og:title" content="Shell title">
+    <meta property="og:description" content="Shell description">
+  </head>
+  <body>
+    <div id="boot" aria-hidden="true"><b>Perfumira</b><i></i></div>
+    <div id="root"></div>
+  </body>
+</html>
+`
+fs.writeFileSync(path.join(distDir, "index.html"), SHELL)
+
+const EVIL = `Evil </script><script>alert(1)</script> "quoted" & <img src=x onerror=alert(1)>`
+const row = (id, over = {}) => ({
+  id,
+  name: `Perfume ${id} 100ml`,
+  description: `Description of ${id}`,
+  price_before_discount: null,
+  price_after_discount: 700 + id,
+  image: `/media/${id}.png`,
+  is_available: true,
+  is_variation_available: false,
+  is_offer: false,
+  product_type: 1344,
+  ...over,
+})
+const OPTIONS = [{
+  id: 5, name: "اختر", is_required: true, is_main_price: true,
+  options: [
+    { id: 51, name: "بالعلبة", price_after_discount: 990 },
+    { id: 52, name: "بدون علبة", price_after_discount: 850 },
+  ],
+}]
+const men = [...Array.from({ length: 14 }, (_, i) => row(100 + i)), row(150, { name: EVIL, description: EVIL })]
+const women = [
+  row(200, { product_type: 1382, is_variation_available: true, price_after_discount: 850 }),
+  row(201, { product_type: 1382, is_offer: true }),
+  row(202, { product_type: 1382, name: "Twin 50ml" }),
+  row(203, { product_type: 1382, name: "Twin 50ml" }),
+]
+const CATALOG = { data: [{ name: "Men", products: men }, { name: "Women", products: women }] }
+/** In Welp, but not in the list our server holds. */
+const UNLISTED = row(900, { name: "Hidden Gem 75ml" })
+
+let bundle
+const servers = []
+const logs = []
+let detailReads = []
+
+async function start({ body = CATALOG, catalogError, detail, supplemental, off = false, expectedProducts = 19, waitMs, now, warm = false, bundleOverride } = {}) {
+  const catalog = {
+    get: async () => {
+      if (catalogError) throw catalogError
+      return { json: typeof body === "function" ? body() : JSON.stringify(body), age: 0 }
+    },
+  }
+  const getDetail = detail ?? (async (id) => {
+    detailReads.push(id)
+    if (id === 200) return { ...women[0], variations: OPTIONS }
+    if (id === 900) return UNLISTED
+    throw new ProductMissingError(id)
+  })
+  const log = (message, info) => logs.push({ message, info })
+  const seoPages = off ? null : createSeoPages({
+    bundle: bundleOverride ?? bundle,
+    clientAssets: { ProductsPage: { css: ["/assets/ProductsPage-1.css"], js: ["/assets/ProductsPage-1.js"] } },
+    indexFile: path.join(distDir, "index.html"),
+    catalog,
+    getDetail,
+    loadSupplemental: supplemental ?? (async () => ({ metadata: [], gallery: [] })),
+    expectedProducts,
+    waitMs,
+    now,
+    log,
+  })
+  if (warm) await seoPages.warm()
+  const app = createApp({
+    distDir,
+    transport: null,
+    mail: { from: "a@example.com", to: "a@example.com" },
+    catalog,
+    log,
+    seoPages,
+  })
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, "127.0.0.1", () => resolve(s))
+  })
+  servers.push(server)
+  const url = `http://127.0.0.1:${server.address().port}`
+  return async (pathname) => {
+    const response = await fetch(url + pathname, { redirect: "manual" })
+    const html = await response.text()
+    const one = (pattern) => html.match(pattern)?.[1]
+    return {
+      status: response.status,
+      headers: response.headers,
+      html,
+      title: one(/<title>([^<]*)<\/title>/),
+      titles: html.match(/<title>/g)?.length ?? 0,
+      description: one(/<meta name="description" content="([^"]*)"/),
+      canonical: one(/<link rel="canonical" href="([^"]*)"/),
+      robots: one(/<meta name="robots" content="([^"]*)"/),
+      alternates: Object.fromEntries([...html.matchAll(/<link rel="alternate" hreflang="([^"]*)" href="([^"]*)"/g)].map((m) => [m[1], m[2]])),
+      lang: one(/<html lang="([^"]*)"/),
+      dir: one(/<html[^>]* dir="([^"]*)"/),
+      h1: [...html.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/g)].map((m) => m[1].replace(/<[^>]*>/g, "")),
+      types: [...html.matchAll(/<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1])).map((d) => d["@type"] ?? d["@graph"].map((g) => g["@type"]).join("+")),
+      data: [...html.matchAll(/<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1])),
+      root: html.slice(html.indexOf('<div id="root"')),
+      text: html.slice(html.indexOf('<div id="root"')).replace(/<script[\s\S]*?<\/script>/g, "").replace(/<[^>]*>/g, ""),
+    }
+  }
+}
+
+before(async () => {
+  await build({
+    root,
+    logLevel: "error",
+    build: { ssr: "src/ssr/entry.tsx", outDir: path.join(temp, "seo"), emptyOutDir: true },
+  })
+  bundle = await import(pathToFileURL(path.join(temp, "seo", "entry.js")).href)
+})
+after(() => {
+  for (const server of servers) server.close()
+  fs.rmSync(temp, { recursive: true, force: true })
+})
+
+describe("copied foundation files", () => {
+  test("are exactly the version named in SOURCE.json", () => {
+    const source = JSON.parse(fs.readFileSync(path.join(root, "src/foundation/SOURCE.json"), "utf8"))
+    assert.match(source.commit, /^[0-9a-f]{40}$/)
+    const copied = fs.readdirSync(path.join(root, "src/foundation"), { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name !== "SOURCE.json")
+      .map((entry) => path.relative(root, path.join(entry.parentPath, entry.name)).replaceAll("\\", "/"))
+    assert.deepEqual(copied.sort(), Object.keys(source.files).sort())
+    for (const [file, sha256] of Object.entries(source.files)) {
+      const text = fs.readFileSync(path.join(root, file), "utf8").replaceAll("\r\n", "\n")
+      assert.equal(crypto.createHash("sha256").update(text).digest("hex"), sha256, file)
+    }
+  })
+})
+
+describe("the server's pages are the router's pages", () => {
+  const PRIVATE = ["account", "accountOrders", "accountWishlist", "accountAddresses", "accountDetails", "cart", "checkout", "signIn", "signUp", "forgotPassword", "resetPassword", "wishlist"].map((key) => paths[key])
+  const concrete = (pattern) => pattern
+    .replace("products/:slug", "products/product-100")
+    .replace("guides/:slug", `guides/${guides[0].slug}`)
+    .replace(":reference", "PF-261120-K7Q2")
+
+  test("every route in the router answers 200, in both languages", async () => {
+    const get = await start()
+    const patterns = bundle.routePatterns()
+    assert.ok(patterns.length >= 23, `only ${patterns.length} routes found`)
+    for (const pattern of patterns)
+      for (const prefix of ["", "/ar"]) {
+        const url = prefix + concrete(pattern) || "/"
+        const page = await get(url)
+        assert.equal(page.status, 200, url)
+        assert.equal(page.titles, 1, url)
+      }
+  })
+
+  test("every address the site links to is one of them", async () => {
+    const get = await start()
+    for (const url of [...Object.values(paths), orderPath("PF-261120-K7Q2"), ...guides.map((guide) => `/guides/${guide.slug}`)])
+      assert.equal((await get(url)).status, 200, url)
+  })
+
+  test("private pages are 200 and noindex, with the app's own empty start", async () => {
+    detailReads = []
+    const get = await start({ catalogError: new CatalogUnavailableError() })
+    for (const url of [...PRIVATE, orderPath("PF-261120-K7Q2"), "/order/anything"])
+      for (const full of [url, `/ar${url}`]) {
+        const page = await get(full)
+        assert.equal(page.status, 200, full)
+        assert.match(page.robots, /^noindex/, full)
+        assert.equal(page.canonical !== undefined && Object.keys(page.alternates).length, 0, full)
+        assert.match(page.html, /<div id="root"><\/div>/, full)
+        assert.match(page.html, /<div id="boot" aria-hidden="true">/, full)
+        assert.deepEqual(page.types, [], full)
+      }
+  })
+
+  test("anything else is a real 404", async () => {
+    const get = await start()
+    for (const url of ["/nope", "/ar/nope", "/fr", "/fr/products", "/en/products", "/products/nope", "/products/some-perfume-100ml", "/products/product-0", "/products/product-1/x", "/guides", "/guides/nope", "/ar/guides/nope", "/account/nope", "/order", "/wp-login.php", "//evil.example/x"]) {
+      const page = await get(url)
+      assert.equal(page.status, 404, url)
+      assert.match(page.robots, /^noindex/, url)
+      assert.equal(page.canonical, undefined, url)
+      assert.equal(page.h1.length, 1, url)
+      assert.deepEqual(page.types, [], url)
+    }
+  })
+
+  test("a malformed address never breaks the server", async () => {
+    const get = await start()
+    for (const url of ["/%E0%A4%A", "/products/%"]) assert.ok([200, 404].includes((await get(url)).status), url)
+  })
+})
+
+describe("page content", () => {
+  const site = "https://perfumira.net"
+  const PAGES = {
+    "/": { title: "Perfumira | Shop Perfumes Online in Egypt", types: ["Organization+WebSite"], translated: true },
+    "/products": { title: "All Perfumes: Men&#39;s &amp; Women&#39;s Fragrances | Perfumira", types: ["BreadcrumbList"], translated: true },
+    "/men-perfumes": { title: "Men&#39;s Perfumes in Egypt | Perfumira", types: ["BreadcrumbList"], translated: true },
+    "/women-perfumes": { title: "Women&#39;s Perfumes in Egypt | Perfumira", types: ["BreadcrumbList"], translated: true },
+    "/returns": { types: ["BreadcrumbList"], translated: true },
+    "/contact": { types: [], translated: true },
+    "/faq": { types: ["FAQPage"], translated: false },
+    "/about": { types: [], translated: false },
+    "/guides/perfume-concentration": { types: ["Article", "BreadcrumbList"], translated: false },
+    "/products/product-100": { title: "Perfume 100 100ml 100 ml – Price &amp; Details | Perfumira", types: ["BreadcrumbList", "Product"], translated: false },
+  }
+
+  for (const [url, expected] of Object.entries(PAGES)) {
+    test(`${url} in English`, async () => {
+      const page = await (await start())(url)
+      assert.equal(page.status, 200)
+      assert.equal(page.headers.get("cache-control"), "no-cache")
+      if (expected.title) assert.equal(page.title, expected.title)
+      assert.equal(page.titles, 1)
+      assert.ok(page.description.length > 20)
+      assert.equal(page.canonical, site + url)
+      assert.match(page.robots, /^index, follow/)
+      assert.equal(page.h1.length, 1)
+      assert.ok(page.h1[0].trim())
+      assert.equal(page.lang, "en")
+      assert.equal(page.dir, "ltr")
+      assert.deepEqual(page.types.sort(), expected.types)
+      const arabic = site + (url === "/" ? "/ar" : `/ar${url}`)
+      assert.deepEqual(page.alternates, expected.translated ? { en: site + url, ar: arabic, "x-default": site + url } : {})
+      for (const tag of ['name="description"', 'name="robots"', 'property="og:title"', 'property="og:image"', 'name="twitter:card"', 'property="og:site_name"'])
+        assert.equal(page.html.split(tag).length - 1, 1, tag)
+      assert.doesNotMatch(page.html, /Shell/)
+    })
+  }
+
+  test("Arabic pages are Arabic, right to left, with their own canonical", async () => {
+    const get = await start()
+    for (const url of ["/ar", "/ar/products", "/ar/men-perfumes", "/ar/returns", "/ar/contact"]) {
+      const page = await get(url)
+      assert.equal(page.status, 200, url)
+      assert.equal(page.lang, "ar", url)
+      assert.equal(page.dir, "rtl", url)
+      assert.equal(page.canonical, site + url, url)
+      assert.equal(Object.keys(page.alternates).length, 3, url)
+      assert.match(page.title, /[؀-ۿ]/, url)
+      assert.equal(page.h1.length, 1, url)
+      assert.match(page.h1[0], /[؀-ۿ]/, url)
+    }
+  })
+
+  test("Arabic pages without an approved translation keep today's rules", async () => {
+    const get = await start()
+    assert.equal((await get("/ar/faq")).canonical, `${site}/faq`)
+    assert.equal((await get("/ar/guides/perfume-concentration")).canonical, `${site}/guides/perfume-concentration`)
+    assert.match((await get("/ar/about")).robots, /^noindex/)
+    assert.match((await get("/ar/products/product-100")).robots, /^noindex/)
+    assert.deepEqual((await get("/ar/faq")).types, [])
+  })
+
+  test("our own Arabic product text makes the Arabic page indexable", async () => {
+    const get = await start({ supplemental: async () => ({ metadata: [{ business_id: 84116, product_id: 100, name_ar: "عطر مئة", editorial_description_ar: "وصف" }], gallery: [] }) })
+    const page = await get("/ar/products/product-100")
+    assert.match(page.robots, /^index/)
+    assert.equal(page.h1[0], "عطر مئة")
+    assert.equal(Object.keys(page.alternates).length, 3)
+  })
+
+  test("listings show the same first products, links and count as the site", async () => {
+    const get = await start()
+    const links = (page) => new Set([...page.root.matchAll(/href="(\/products\/product-\d+)"/g)].map((m) => m[1])).size
+    assert.equal(links(await get("/men-perfumes")), 12)
+    assert.equal(links(await get("/men-perfumes?page=2")), 15)
+    assert.equal(links(await get("/women-perfumes")), 4)
+    const listing = await get("/men-perfumes")
+    assert.match(listing.html, /<link rel="stylesheet" crossorigin(="")? href="\/assets\/ProductsPage-1\.css"/)
+    assert.match(listing.html, /<link rel="modulepreload" crossorigin(="")? href="\/assets\/ProductsPage-1\.js"/)
+  })
+
+  test("filtered and search views keep today's canonical rules", async () => {
+    const get = await start()
+    assert.equal((await get("/products?gender=men")).canonical, `${site}/men-perfumes`)
+    assert.equal((await get("/products?sort=name")).canonical, `${site}/products`)
+    assert.match((await get("/products?q=twin")).robots, /^noindex/)
+    assert.equal((await get("/products/")).canonical, `${site}/products`)
+  })
+
+  test("same-named products keep different titles", async () => {
+    const get = await start()
+    assert.match((await get("/products/product-202")).title, /Ref\. 202/)
+    assert.match((await get("/products/product-203")).title, /Ref\. 203/)
+  })
+
+  test("a box / no-box product states its real price range", async () => {
+    detailReads = []
+    const get = await start()
+    const page = await get("/products/product-200")
+    assert.deepEqual(detailReads, [200])
+    assert.match(page.description, /From /)
+    const product = page.data.find((d) => d["@type"] === "Product")
+    assert.deepEqual([product.offers["@type"], product.offers.lowPrice, product.offers.highPrice], ["AggregateOffer", 850, 990])
+    assert.match(page.root, /Without box/)
+  })
+
+  test("a product without options needs no extra catalogue read", async () => {
+    detailReads = []
+    await (await start())("/products/product-100")
+    assert.deepEqual(detailReads, [])
+  })
+
+  test("cards of box / no-box products show the price the site shows, once it is known", async () => {
+    detailReads = []
+    const get = await start({ warm: true })
+    const page = await get("/women-perfumes")
+    assert.deepEqual(detailReads, [200], "only products with options are read")
+    assert.match(page.text, /From EGP(&nbsp;|\s)850/)
+    const sent = JSON.parse(page.html.match(/<script type="application\/json" id="server-details">([\s\S]*?)<\/script>/)[1])
+    assert.deepEqual(sent.map((item) => item.id), [200])
+    assert.equal(sent[0].variations[0].options.length, 2)
+  })
+
+  test("a product page sends its product, so the app starts without waiting for the company", async () => {
+    const page = await (await start())("/products/product-150")
+    const sent = JSON.parse(page.html.match(/<script type="application\/json" id="server-details">([\s\S]*?)<\/script>/)[1])
+    assert.deepEqual(sent.map((item) => item.id), [150])
+    assert.equal(sent[0].name, EVIL)
+    assert.doesNotMatch(page.html, /<script>alert/)
+  })
+
+  test("a changed price drops the old options instead of showing them", async () => {
+    let body = CATALOG
+    let clock = Date.now()
+    let fail = false
+    const get = await start({ warm: true, now: () => clock, body: () => JSON.stringify(body), detail: async (id) => {
+      if (fail) throw new Error("network")
+      return { ...women[0], variations: OPTIONS }
+    } })
+    assert.match((await get("/women-perfumes")).text, /From EGP(&nbsp;|\s)850/)
+    body = { data: [CATALOG.data[0], { name: "Women", products: [{ ...women[0], price_after_discount: 600 }, ...women.slice(1)] }] }
+    fail = true
+    assert.doesNotMatch((await get("/women-perfumes")).text, /850/)
+  })
+
+  test("options that cannot be read in time never state a single misleading price", async () => {
+    const get = await start({ waitMs: 50, detail: () => new Promise(() => {}) })
+    const page = await get("/products/product-200")
+    assert.equal(page.status, 200)
+    assert.deepEqual(page.types, ["BreadcrumbList"])
+  })
+})
+
+describe("safety", () => {
+  test("catalogue text can never become markup, in HTML or JSON-LD", async () => {
+    const get = await start()
+    for (const url of ["/products/product-150", "/men-perfumes", "/products?q=evil", "/ar/products/product-150"]) {
+      const page = await get(url)
+      assert.equal(page.status, 200, url)
+      assert.doesNotMatch(page.html, /<script>alert/, url)
+      assert.doesNotMatch(page.html, /<img src=x/, url)
+    }
+    const page = await get("/products/product-150")
+    const product = page.data.find((d) => d["@type"] === "Product")
+    assert.equal(product.name, EVIL)
+    assert.match(page.title, /&lt;\/script&gt;/)
+  })
+
+  test("a search term can never become markup", async () => {
+    const page = await (await start())(`/products?q=${encodeURIComponent('"><script>alert(1)</script>')}`)
+    assert.doesNotMatch(page.html, /<script>alert/)
+  })
+
+  test("forms do nothing until the app runs, so no address or message can end up in a URL", async () => {
+    const get = await start()
+    for (const url of ["/contact", "/", "/products"]) {
+      const forms = (await get(url)).html.match(/<form\b[^>]*>/g) ?? []
+      assert.ok(forms.length > 0, url)
+      for (const form of forms) assert.match(form, /^<form inert(="")? /, url)
+    }
+  })
+
+  test("no inline style attributes; the page's own styles are allowed by hash", async () => {
+    const page = await (await start())("/")
+    assert.doesNotMatch(page.root, / style="/)
+    const css = page.html.match(/<style data-server>([\s\S]*?)<\/style>/)[1]
+    const hash = `'sha256-${crypto.createHash("sha256").update(css).digest("base64")}'`
+    const policy = page.headers.get("content-security-policy")
+    assert.ok(policy.match(/style-src [^;]*/)[0].includes(hash))
+    assert.doesNotMatch(policy, /unsafe-inline/)
+  })
+})
+
+describe("catalogue trouble is 503, never 404", () => {
+  const CATALOG_PAGES = ["/", "/ar", "/products", "/men-perfumes", "/ar/women-perfumes", "/products/product-100", "/products/product-999"]
+  const expect503 = async (get, url) => {
+    const page = await get(url)
+    assert.equal(page.status, 503, url)
+    assert.ok(Number(page.headers.get("retry-after")) > 0, url)
+    assert.equal(page.headers.get("cache-control"), "no-store", url)
+    assert.match(page.html, /<div id="root"><\/div>/, "the app still starts in the browser")
+  }
+
+  test("catalogue unavailable", async () => {
+    const get = await start({ catalogError: new CatalogUnavailableError() })
+    for (const url of CATALOG_PAGES) await expect503(get, url)
+    assert.equal((await get("/nope")).status, 404)
+    assert.equal((await get("/returns")).status, 200)
+    assert.equal((await get("/returns")).h1.length, 1)
+  })
+
+  test("catalogue slower than the wait limit", async () => {
+    const get = await start({ waitMs: 50, body: undefined, catalogError: undefined, bundleOverride: undefined })
+    assert.equal((await get("/products")).status, 200)
+    const slow = createSeoPages({ bundle, clientAssets: {}, indexFile: path.join(distDir, "index.html"), catalog: { get: () => new Promise(() => {}) }, waitMs: 50, log: () => {} })
+    const response = { statusCode: 0, headers: {}, status(code) { this.statusCode = code; return this }, set(name, value) { this.headers[name] = value; return this }, setHeader(name, value) { this.headers[name] = value }, getHeader() {}, type() { return this }, send() { return this } }
+    assert.equal(await slow({ originalUrl: "/products", method: "GET" }, response), true)
+    assert.equal(response.statusCode, 503)
+  })
+
+  test("a catalogue that lost a category looks incomplete", async () => {
+    const get = await start({ body: { data: [CATALOG.data[0]] }, expectedProducts: 40 })
+    for (const url of ["/", "/products", "/men-perfumes", "/products/product-999"]) await expect503(get, url)
+    assert.equal((await get("/products/product-100")).status, 200, "a product that is there is still shown")
+    assert.equal((await get("/products/product-200")).status, 200, "so is one the list lost but the company still has")
+  })
+
+  test("a sudden drop while running looks incomplete", async () => {
+    let body = CATALOG
+    const get = await start({ body: () => JSON.stringify(body), expectedProducts: 0 })
+    assert.equal((await get("/products")).status, 200)
+    body = { data: [{ name: "Men", products: men.slice(0, 3) }] }
+    await expect503(get, "/products")
+  })
+
+  test("conflicting copies of one product are refused, as in the browser", async () => {
+    const get = await start({ body: { data: [...CATALOG.data, { name: "Offers", products: [row(100, { price_after_discount: 1 })] }] } })
+    await expect503(get, "/products")
+  })
+
+  test("a product missing from the list is checked with the company first", async () => {
+    detailReads = []
+    const get = await start()
+    const found = await get("/products/product-900")
+    assert.equal(found.status, 200)
+    assert.match(found.h1[0], /Hidden Gem/)
+    assert.equal((await get("/products/product-901")).status, 404)
+    await get("/products/product-901")
+    assert.deepEqual(detailReads, [900, 901], "the answer is remembered")
+    const failing = await start({ detail: async () => { throw new Error("network") } })
+    await expect503(failing, "/products/product-901")
+  })
+})
+
+describe("switched off or broken", () => {
+  test("SEO_HTML=off sends today's page for every address", async () => {
+    const get = await start({ off: true })
+    for (const url of ["/", "/products", "/nope", "/products/nope", "/cart"]) {
+      const page = await get(url)
+      assert.equal(page.status, 200, url)
+      assert.equal(page.html, SHELL, url)
+      assert.equal(page.headers.get("cache-control"), "no-cache", url)
+    }
+  })
+
+  test("a rendering error falls back to today's page", async () => {
+    const get = await start({ bundleOverride: { ...bundle, renderPage: async () => { throw new Error("boom") } } })
+    const page = await get("/returns")
+    assert.equal(page.status, 200)
+    assert.equal(page.html, SHELL)
+    assert.ok(logs.some((entry) => /page html/i.test(entry.message)))
+  })
+})

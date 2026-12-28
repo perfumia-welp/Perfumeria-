@@ -12,8 +12,8 @@ import { createSiteContact } from "./siteContact.mjs"
 
 /*
  * The production web app (Hostinger Node.js): the Vite build in dist/, the
- * form API under /api, and index.html for every app route so React Router
- * can render direct visits and refreshes.
+ * form API under /api, and for every app route the page's own HTML and status
+ * (server/seoPages.mjs) or, without it, index.html for React Router to render.
  *
  * Built by createApp() so tests can pass a fake mail transport.
  */
@@ -57,6 +57,9 @@ const SEND_TIMEOUT_MS = 20000
  * @param {boolean | number | string} [options.trustProxy] Express "trust proxy".
  * @param {string | null} [options.supabaseUrl] Allowed in the CSP connect-src.
  * @param {string} [options.cspMode] "enforce" (default), "report-only" or "off".
+ * @param {((req: object, res: object) => Promise<boolean>) | null} [options.seoPages]
+ *        Real HTML and status codes for pages (server/seoPages.mjs), or null to
+ *        answer every page with index.html.
  * @param {(message: string, detail?: object) => void} [options.log]
  */
 export function createApp({
@@ -76,6 +79,7 @@ export function createApp({
   trustProxy = 1,
   supabaseUrl = null,
   cspMode = "enforce",
+  seoPages = null,
   log = (message, detail) => console.error(message, detail ?? ""),
 }) {
   const app = express()
@@ -293,7 +297,7 @@ export function createApp({
     }),
   )
 
-  app.use((req, res, next) => {
+  app.use(async (req, res, next) => {
     if (req.method !== "GET" && req.method !== "HEAD") return next()
     // A missing build file (e.g. an old hashed chunk after a redeploy) stays a
     // real 404, never the HTML page served as JavaScript or CSS.
@@ -301,6 +305,7 @@ export function createApp({
       return res.status(404).type("text/plain").send("Not found")
     if (!fs.existsSync(indexFile))
       return res.status(503).type("text/plain").send("Site is being updated.")
+    if (seoPages && (await seoPages(req, res))) return
     res.setHeader("Cache-Control", "no-cache")
     res.sendFile(indexFile)
   })

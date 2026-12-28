@@ -11,7 +11,7 @@ import { createCatalogCache } from "./server/catalogCache.mjs"
 import { SEO } from "./src/config/site.ts"
 
 // Vite config — https://vitejs.dev/config/
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, isSsrBuild }) => {
   // .figma/make/deploy-preview passes `--mode development` for cached-preview builds.
   const emitSourcemaps = mode === "development"
 
@@ -22,13 +22,22 @@ export default defineConfig(({ mode }) => {
     build: {
       sourcemap: emitSourcemaps ? "inline" : false,
       minify: !emitSourcemaps,
+      // The server's page renderer (build/seo) needs none of public/.
+      copyPublicDir: !isSsrBuild,
     },
+    // One self-contained file with React's production build, whatever
+    // NODE_ENV the host sets.
+    ...(isSsrBuild && {
+      ssr: { noExternal: true },
+      define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    }),
     plugins: [
       react(),
       tailwindcss(),
       figmaSiteConfiguration(siteConfiguration),
       siteOrigin(mode),
       cloudflareHeaders(),
+      clientAssets(),
       orderRulesApi(),
       siteContactApi(),
       catalogApi(),
@@ -98,6 +107,53 @@ function cloudflareHeaders(): Plugin {
           "utf8",
         ),
       })
+    },
+  }
+}
+
+/**
+ * Writes build/client-assets.json: the CSS and JS of each page that is loaded
+ * on demand (src/pages), so the server can link them in the page's HTML and
+ * its content is styled from the first paint (server/seoPages.mjs).
+ */
+function clientAssets(): Plugin {
+  let ssr = false
+  let base = "/"
+  return {
+    name: "perfumira-client-assets",
+    apply: "build",
+    configResolved(config) {
+      ssr = Boolean(config.build.ssr)
+      base = config.base
+    },
+    writeBundle(_, bundle) {
+      if (ssr) return
+      const pages: Record<string, { css: string[]; js: string[] }> = {}
+      for (const file of Object.values(bundle)) {
+        const name =
+          file.type === "chunk" &&
+          file.facadeModuleId?.replace(/\\/g, "/").match(/\/src\/pages\/(\w+)\.tsx$/)?.[1]
+        if (!name) continue
+        const css = new Set<string>()
+        const js = new Set<string>()
+        const visit = (fileName: string) => {
+          const chunk = bundle[fileName]
+          if (js.has(fileName) || chunk?.type !== "chunk" || chunk.isEntry) return
+          js.add(fileName)
+          chunk.imports.forEach(visit)
+          chunk.viteMetadata?.importedCss.forEach((item) => css.add(item))
+        }
+        visit(file.fileName)
+        pages[name] = {
+          css: [...css].map((item) => base + item),
+          js: [...js].map((item) => base + item),
+        }
+      }
+      fs.mkdirSync(path.resolve(__dirname, "build"), { recursive: true })
+      fs.writeFileSync(
+        path.resolve(__dirname, "build/client-assets.json"),
+        `${JSON.stringify(pages, null, 2)}\n`,
+      )
     },
   }
 }

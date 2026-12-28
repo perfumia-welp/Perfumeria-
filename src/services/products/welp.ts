@@ -135,10 +135,8 @@ async function readSiteCopy(): Promise<unknown> {
  * product once, at its first position. Copies must be identical: two
  * different records under one id are still refused, never silently picked.
  */
-export async function fetchWelpCatalog(): Promise<WelpCatalog> {
-  const body = ((await readSiteCopy()) ?? (await get("/all-products"))) as {
-    data?: { name?: unknown; products?: unknown }[]
-  }
+export function parseWelpCatalog(value: unknown): WelpCatalog {
+  const body = value as { data?: { name?: unknown; products?: unknown }[] }
   if (!Array.isArray(body?.data)) throw new Error("Invalid catalogue")
   const products: WelpProduct[] = []
   const firstCopy = new Map<number, WelpProduct>()
@@ -159,6 +157,11 @@ export async function fetchWelpCatalog(): Promise<WelpCatalog> {
     }
   }
   return { products, categoryNames }
+}
+
+/** The whole company catalogue: our server's copy, else Welp directly. */
+export async function fetchWelpCatalog(): Promise<WelpCatalog> {
+  return parseWelpCatalog((await readSiteCopy()) ?? (await get("/all-products")))
 }
 
 /** The newest 20 products (the API's page size cap) and the catalogue total. */

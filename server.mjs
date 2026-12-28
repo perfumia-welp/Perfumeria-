@@ -45,6 +45,12 @@
  * The Supabase URL above is also the one origin added to the policy's
  * connect-src, so it must be the same project the build ships to browsers.
  *
+ * Page HTML (server/seoPages.mjs):
+ *
+ *   SEO_HTML  off sends the empty app page with 200 for every address, as
+ *             before page HTML existed. The emergency switch: change it and
+ *             restart, no rebuild needed. Anything else, or unset, is on.
+ *
  * Orders (/api/orders) are stored through the service role, which bypasses
  * row level security; the key must never be a VITE_ variable:
  *
@@ -61,6 +67,8 @@ import { createApp } from "./server/app.mjs"
 import { createCatalogCache } from "./server/catalogCache.mjs"
 import { supabaseNewsletter } from "./server/newsletter.mjs"
 import { CSP_MODES } from "./server/securityHeaders.mjs"
+import { loadSeoPages } from "./server/seoPages.mjs"
+import { createSiteContact } from "./server/siteContact.mjs"
 import { smtpPort, smtpTransportOptions } from "./server/smtp.mjs"
 import { createClient } from "@supabase/supabase-js"
 import { supabaseOrderStore } from "./server/orders.mjs"
@@ -119,13 +127,25 @@ const orderStore =
 
 // The company catalogue copy (GET /api/catalog/all-products): read at start
 // and every 2 minutes, so visitors never wait for Welp's ~3 s build.
-const catalog = createCatalogCache({ log: (message, detail) => console.error(message, detail ?? "") })
+const log = (message, detail) => console.error(message, detail ?? "")
+const catalog = createCatalogCache({ log })
 catalog.warm()
+const siteContact = createSiteContact({ log })
+const distDir = path.join(root, "dist")
+
+// Real HTML, titles and 404s for pages, unless switched off.
+const seoPages =
+  env.SEO_HTML?.trim().toLowerCase() === "off"
+    ? null
+    : await loadSeoPages({ root, distDir, catalog, siteContact, log })
+void seoPages?.warm().catch(() => {})
 
 const app = createApp({
   catalog,
+  siteContact,
+  seoPages,
   orderStore,
-  distDir: path.join(root, "dist"),
+  distDir,
   transport,
   mail: { from: mailFrom, to: mailTo },
   orderMail: { from: mailFrom, to: orderMailTo },
@@ -145,6 +165,6 @@ app.listen(listenPort, () => {
       newsletter
         ? `on (${serviceRoleKey ? "server key" : "public key"})`
         : "not configured"
-    }; orders ${orderStore ? "on" : "not configured"} (email to ${env.ORDER_MAIL_TO?.trim() ? "ORDER_MAIL_TO" : "MAIL_TO"}); CSP ${cspMode}${supabaseUrl ? "" : " (no Supabase URL: Supabase requests will be blocked)"}`,
+    }; orders ${orderStore ? "on" : "not configured"} (email to ${env.ORDER_MAIL_TO?.trim() ? "ORDER_MAIL_TO" : "MAIL_TO"}); CSP ${cspMode}${supabaseUrl ? "" : " (no Supabase URL: Supabase requests will be blocked)"}; page HTML ${seoPages ? "on" : "off"}`,
   )
 })

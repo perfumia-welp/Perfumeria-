@@ -1,6 +1,11 @@
 import { createContext, useContext } from "react"
-import type { Direction, Locale } from "./locales"
-import type { Messages } from "./messages"
+import {
+  localeDirection,
+  localizePath,
+  type Direction,
+  type Locale,
+} from "./locales"
+import { getMessages, type Messages } from "./messages"
 
 export interface I18nContextValue {
   locale: Locale
@@ -10,6 +15,14 @@ export interface I18nContextValue {
   /** An app path in the current language ("/products" → "/ar/products"). */
   localize: (href: string) => string
 }
+
+/** The context value for a language whose messages are loaded. */
+export const createI18nValue = (locale: Locale): I18nContextValue => ({
+  locale,
+  dir: localeDirection(locale),
+  t: getMessages(locale),
+  localize: (href) => localizePath(href, locale),
+})
 
 export const I18nContext = createContext<I18nContextValue | null>(null)
 

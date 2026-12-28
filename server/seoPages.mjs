@@ -28,6 +28,8 @@ const WAIT_MS = 8000
 const OPTIONS_WAIT_MS = 4000
 const DETAIL_FRESH_MS = 2 * 60 * 1000
 const DETAIL_MAX_STALE_MS = 10 * 60 * 1000
+/** After a failed detail request that product is not asked for again this long: orders use the same company API. */
+const DETAIL_RETRY_MS = 30 * 1000
 const DETAIL_ENTRIES = 1000
 /** Company detail requests running at once, whatever the traffic. */
 const DETAIL_REQUESTS = 3
@@ -86,16 +88,38 @@ function shellReader(indexFile) {
       const bare = SHELL_TAGS.reduce((html, tag) => html.replace(tag, ""), raw)
       if (!bare.includes(EMPTY_ROOT) || !bare.includes("</head>") || !/<html[^>]*>/i.test(bare))
         throw new Error("dist/index.html does not look like the app")
-      shell = { raw, bare }
+      // Staging builds (.figma/make/site.json, robots.index false) stay out of search on every page.
+      const unlisted = /<meta\s[^>]*name=["']robots["'][^>]*noindex[^>]*>/i.exec(raw)?.[0]
+      shell = { raw, bare, unlisted }
       stamp = next
     }
     return shell
   }
 }
 
+/** build/client-assets.json, re-read when a deploy replaces it; the last good one while it cannot be read. */
+function assetsReader(file) {
+  let stamp
+  let assets = JSON.parse(fs.readFileSync(file, "utf8"))
+  return () => {
+    try {
+      const stat = fs.statSync(file)
+      const next = `${stat.mtimeMs}:${stat.size}`
+      if (next !== stamp) {
+        assets = JSON.parse(fs.readFileSync(file, "utf8"))
+        stamp = next
+      }
+    } catch {
+      // Being replaced: tried again on the next page.
+    }
+    return assets
+  }
+}
+
 /** Puts a rendered page into the shell. `page` is escaped by the renderer. */
-function compose(shell, page, assets, details) {
+function compose({ bare: shell, unlisted }, page, assets, details) {
   const known = (href) => !shell.includes(`"${href}"`)
+  const head = unlisted ? page.head.replace(/<meta name="robots"[^>]*>/, () => unlisted) : page.head
   const links = [
     ...assets.css.filter(known).map((href) => `<link rel="stylesheet" crossorigin href="${href}">`),
     ...assets.js.filter(known).map((href) => `<link rel="modulepreload" crossorigin href="${href}">`),
@@ -103,7 +127,7 @@ function compose(shell, page, assets, details) {
   ]
   const html = shell
     .replace(/<html[^>]*>/i, () => `<html lang="${page.locale}" dir="${page.dir}">`)
-    .replace("</head>", () => `  ${[page.head, ...links].join("\n    ")}\n  </head>`)
+    .replace("</head>", () => `  ${[head, ...links].join("\n    ")}\n  </head>`)
   if (!page.body) return html
   return html
     .replace(BOOT, () => '<div id="boot" class="is-done"')
@@ -168,8 +192,8 @@ function completeness(expected, now) {
 /**
  * @param {object} options
  * @param {object} options.bundle        build/seo/entry.js
- * @param {Record<string, { css: string[], js: string[] }>} options.clientAssets
- *        Files of each page loaded on demand (build/client-assets.json).
+ * @param {Record<string, { css: string[], js: string[] }> | (() => Record<string, { css: string[], js: string[] }>)} options.clientAssets
+ *        Files of each page loaded on demand (build/client-assets.json), or a function that reads them.
  * @param {string} options.indexFile     dist/index.html
  * @param {{ get(): Promise<{ json: string }> }} options.catalog  The server's catalogue copy.
  * @param {(productId: number) => Promise<object>} [options.getDetail]
@@ -197,6 +221,7 @@ export function createSeoPages({
 }) {
   const live = bundle.catalogSource === "live"
   const readShell = shellReader(indexFile)
+  const readAssets = typeof clientAssets === "function" ? clientAssets : () => clientAssets
   const isComplete = completeness(expectedProducts, now)
 
   /* Our own Arabic names and photos. Optional, as in the browser: the last good copy, else none. */
@@ -250,22 +275,42 @@ export function createSeoPages({
   const queue = taskQueue(DETAIL_REQUESTS)
   let detailVersion = 0
   const pending = new Map()
+  const failures = new Map() // id -> { error, at }
+  const recentFailure = (id) => {
+    const failure = failures.get(id)
+    return failure && now() - failure.at < DETAIL_RETRY_MS ? failure : undefined
+  }
   let unlisted = { minute: 0, count: 0 }
   const refreshDetail = (id, urgent = false) => {
     let request = pending.get(id)
+    const failure = !request && recentFailure(id)
+    if (failure) {
+      request = Promise.reject(failure.error)
+      request.catch(() => {})
+      return request
+    }
     if (!request) {
       request = queue(() => getDetail(id), urgent)
         .catch((error) => {
           if (error instanceof ProductMissingError) return null
           throw error
         })
-        .then((row) => {
-          details.delete(id)
-          details.set(id, { row, at: now() })
-          detailVersion++
-          if (details.size > DETAIL_ENTRIES) details.delete(details.keys().next().value)
-          return row
-        })
+        .then(
+          (row) => {
+            failures.delete(id)
+            details.delete(id)
+            details.set(id, { row, at: now() })
+            detailVersion++
+            if (details.size > DETAIL_ENTRIES) details.delete(details.keys().next().value)
+            return row
+          },
+          (error) => {
+            failures.delete(id)
+            failures.set(id, { error, at: now() })
+            if (failures.size > DETAIL_ENTRIES) failures.delete(failures.keys().next().value)
+            throw error
+          },
+        )
         .finally(() => pending.delete(id))
       request.catch(() => {})
       pending.set(id, request)
@@ -280,7 +325,7 @@ export function createSeoPages({
       if (age >= DETAIL_FRESH_MS) void refreshDetail(id)
       return held.row
     }
-    if (!listed && !pending.has(id)) {
+    if (!listed && !pending.has(id) && !recentFailure(id)) {
       const minute = Math.floor(now() / 60000)
       if (unlisted.minute !== minute) unlisted = { minute, count: 0 }
       if (++unlisted.count > UNLISTED_PER_MINUTE) throw new Error("too many unlisted products")
@@ -368,7 +413,7 @@ export function createSeoPages({
         return true
       }
       const rendered = await bundle.renderPage(req.originalUrl, data)
-      const html = compose(shell.bare, rendered, clientAssets[page.chunk] ?? { css: [], js: [] }, detailsFor(data, rendered.productIds))
+      const html = compose(shell, rendered, readAssets()[page.chunk] ?? { css: [], js: [] }, detailsFor(data, rendered.productIds))
       if (data.rows) refreshShown(rendered.productIds, data.rows)
       if (rendered.css) allowStyle(res, rendered.css)
       res.setHeader("Cache-Control", "no-cache")
@@ -412,7 +457,7 @@ export async function loadSeoPages({ root, distDir, catalog, siteContact, log })
   try {
     const folder = path.join(root, "build")
     const bundle = await import(pathToFileURL(path.join(folder, "seo", "entry.js")).href)
-    const clientAssets = JSON.parse(fs.readFileSync(path.join(folder, "client-assets.json"), "utf8"))
+    const clientAssets = assetsReader(path.join(folder, "client-assets.json"))
     return createSeoPages({
       bundle,
       clientAssets,

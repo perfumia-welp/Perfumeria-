@@ -16,6 +16,7 @@ import {
   type CollectionGender,
 } from "@/router/paths"
 import {
+  canBeProduct,
   catalogGenders,
   findProductForPage,
   getOptionPriceRange,
@@ -165,7 +166,7 @@ export function pageSeo({
         found: true,
       }
     }
-    if (!catalog.complete && !catalog.failed)
+    if (canBeProduct(slug) && !catalog.complete && !catalog.failed)
       // Still loading: nothing that would tell a crawler to drop the page.
       return {
         title: t.meta.pages.home.documentTitle,

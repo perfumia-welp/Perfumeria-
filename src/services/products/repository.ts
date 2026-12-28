@@ -114,6 +114,9 @@ export function createProductRepository(options: {
   const pending = new Map<number, Promise<void>>()
   /** Details from the server's HTML that this visit has not refreshed yet. */
   const seeded = new Set<number>()
+  /** What prime() showed last, and its details as already normalized. */
+  let primed: CatalogSnapshot | undefined
+  let primedDetails = new WeakMap<WelpProduct, Record<Locale, Product>>()
   let full: Promise<void> | undefined
 
   const setJoin = (
@@ -288,8 +291,24 @@ export function createProductRepository(options: {
     },
     prime(snapshot, detailRows) {
       details.clear()
-      useSnapshot(snapshot)
-      hold(detailRows)
+      // The same catalogue with other details (one was refreshed, or a page
+      // needs one more): normalizing every product again would hold up every
+      // visitor of the server.
+      if (snapshot !== primed) {
+        primed = undefined
+        primedDetails = new WeakMap()
+        useSnapshot(snapshot)
+        primed = snapshot
+      }
+      hold(detailRows.filter((row) => !primedDetails.has(row)))
+      for (const row of detailRows) {
+        const known = primedDetails.get(row)
+        const both = known ?? details.get(row.id)
+        if (!both) continue
+        if (known) details.set(row.id, known)
+        else primedDetails.set(row, both)
+      }
+      options.onChange?.()
     },
     seed(detailRows) {
       const added = detailRows.filter((row) => !details.has(row?.id))

@@ -75,7 +75,8 @@ Copy `.env.example` to `.env.local` for local work. `.env.local` is git-ignored 
 | 404 | No such page, guide or product. A product missing from the list is checked with Welp first. |
 | 503 | A page that shows products while the catalogue cannot be read or looks incomplete (under 80% of the usual number of products). The body is still the ordinary app, so visitors can keep using the site. Pages without products stay 200. |
 
-- **In the browser:** the server's page stays on screen until the app can show the same page, then the app replaces it in one step and removes the server's structured data (`src/lib/serverPage.tsx`). A button pressed or an option picked before that is repeated in the app.
+- **In the browser:** the server's page stays on screen until the app can show the same page, then the app replaces it and removes the server's structured data (`src/lib/serverPage.tsx`). On home and listings the menu, search, bag and footer start as soon as the app's code is ready; only the products wait for the catalogue (`src/lib/serverMain.tsx`). A button pressed or an option picked before that is repeated in the app. Browser check: `node scripts/audit/server-page.mjs` after `npm run build`.
+- **Privacy:** the server renders every page for a signed-out visitor with an empty bag, from the address and the public catalogue only. It reads no cookie or sign-in, and keeps no rendered page.
 - **Switch:** `SEO_HTML=off` and a restart. The startup log says `page HTML on` or `off`.
 - **Safety net:** if `build/seo` is missing or a page fails to render, that request gets `index.html` with 200 and the reason is logged.
 - **Copied files:** `src/foundation/` holds unchanged copies from LUX Foundation; `SOURCE.json` has the commit and checksums.

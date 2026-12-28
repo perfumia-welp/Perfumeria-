@@ -39,6 +39,7 @@ import { basename, routes } from "@/router/routes"
 import {
   getCatalogState,
   isCatalogAvailable,
+  PAGE_SIZE,
   primeCatalog,
   productIdFromSlug,
   productSource,
@@ -81,10 +82,25 @@ export type PageKind =
   /** Text pages. */
   | "static"
 
+/**
+ * View More batches a listing's HTML holds at most (?page=N shows N batches).
+ * The app shows the rest. Without a limit one address could make the server
+ * render the whole catalogue, and nobody else is answered meanwhile.
+ */
+const MAX_BATCHES = 60 / PAGE_SIZE
+
 const LISTS_PRODUCTS = ["home", "products", "menPerfumes", "womenPerfumes"]
 
 /** Never the address's own host: "//other.example/x" stays a path of this site. */
 const siteUrl = (href: string) => new URL(siteOrigin + href)
+
+/** The address to render: a listing opened far down is cut at MAX_BATCHES. */
+function renderedUrl(href: string) {
+  const url = siteUrl(href)
+  if (Number(url.searchParams.get("page")) > MAX_BATCHES)
+    url.searchParams.set("page", String(MAX_BATCHES))
+  return url
+}
 
 function match(href: string) {
   const { pathname, search } = siteUrl(href)
@@ -159,7 +175,7 @@ export async function renderPage(href: string, data: PageData = {}): Promise<Ren
   await loadMessages(locale)
   const context = handle?.noindex
     ? null
-    : await handler.query(new Request(siteUrl(href)))
+    : await handler.query(new Request(renderedUrl(href)))
   if (context instanceof Response) throw new Error("Unexpected redirect")
 
   // From here to the end nothing waits, so two requests never mix their data.

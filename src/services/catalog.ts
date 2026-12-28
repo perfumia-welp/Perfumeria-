@@ -234,6 +234,9 @@ export function productIdFromSlug(slug: string) {
   const id = match ? Number(match[1]) : NaN
   return Number.isSafeInteger(id) ? id : undefined
 }
+/** False for an address no live product can have, known without the catalogue. */
+export const canBeProduct = (slug: string) =>
+  productSource !== "live" || productIdFromSlug(slug) !== undefined
 /** Fetches a live product's detail (options, freshest price) once per visit. */
 export function loadProductDetail(productId: number) {
   return repository.loadDetail(productId)
@@ -243,6 +246,7 @@ export function getProductDetail(productId: number, locale: Locale) {
 }
 /** The product for a product page: its live detail when loaded, else the listing. */
 export function findProductForPage(slug: string, locale: Locale = DEFAULT_LOCALE) {
+  if (!canBeProduct(slug)) return undefined
   const id = productIdFromSlug(slug)
   return (id ? getProductDetail(id, locale) : undefined) ?? findProductBySlug(slug, locale)
 }

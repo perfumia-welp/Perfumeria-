@@ -31,6 +31,7 @@ import {
   type CollectionGender,
 } from "@/router/paths"
 import {
+  canBeProduct,
   catalogGenders,
   getOptionPriceRange,
   getRelatedProducts,
@@ -49,7 +50,10 @@ export default function ProductPage() {
   const { t } = useI18n()
   const { product, detailStatus, retry, catalog } = useLiveProduct(slug)
   if (!product) {
-    if (detailStatus === "loading" || (!catalog.complete && !catalog.failed))
+    if (
+      canBeProduct(slug) &&
+      (detailStatus === "loading" || (!catalog.complete && !catalog.failed))
+    )
       return <ProductSkeleton label={t.product.loading} />
 
     return <NotFoundPage />

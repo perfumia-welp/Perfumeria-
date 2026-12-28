@@ -4,7 +4,12 @@ import "./index.css"
 import App from "./App"
 import { fallBackToOriginalImages } from "./lib/imageFallback"
 import { initMetaPixel } from "./lib/metaPixel"
-import { keepServerControls, readyToTakeOver, TakeOver } from "./lib/serverPage"
+import {
+  catalogSettled,
+  readyToTakeOver,
+  takeServerPage,
+  TakeOver,
+} from "./lib/serverPage"
 import { prefetchPages } from "./router/routes"
 import { initializeCatalog } from "./services/catalog"
 
@@ -24,7 +29,7 @@ const start = (app: React.ReactNode) =>
 const ready = readyToTakeOver(root)
 if (ready)
   void ready.then(() => {
-    keepServerControls(root)
+    takeServerPage(root)
     start(
       <TakeOver>
         <App />
@@ -33,4 +38,10 @@ if (ready)
   })
 else start(<App />)
 
-window.addEventListener("load", prefetchPages, { once: true })
+// The other pages' code. After the server's HTML it waits for the catalogue
+// too, which this page still needs.
+window.addEventListener(
+  "load",
+  () => void (ready ? catalogSettled() : Promise.resolve()).then(prefetchPages),
+  { once: true },
+)

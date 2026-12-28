@@ -43,6 +43,16 @@ const content = (product: Product, quantity: number): MetaContent => ({
 const category = (product: Product) =>
   product.giftSet ? "Perfume Set" : product.gender ? `${product.gender} perfume` : undefined
 
+/** Path of the last PageView, so neither a remounted layout nor the app taking over the server's page repeats one. */
+let lastPageView: string | undefined
+
+/** PageView: the first page and each change of path (a new query string is the same page). */
+export function metaPageView(path: string) {
+  if (lastPageView === path) return
+  lastPageView = path
+  trackMetaEvent("PageView")
+}
+
 /** ViewContent, once per visit to a product page (`visitKey` = router location key). */
 export function metaViewContent(product: Product, price: number, visitKey: string) {
   const id = metaContentId(product)

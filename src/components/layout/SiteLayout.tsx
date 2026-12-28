@@ -10,7 +10,8 @@ import { useI18n } from "@/i18n/i18nContext"
 import { stripLocale } from "@/i18n/locales"
 import { dismissBootScreen, showBootScreen } from "@/lib/bootScreen"
 import { setDocumentMeta } from "@/lib/documentMeta"
-import { trackMetaEvent } from "@/lib/metaPixel"
+import { metaPageView } from "@/lib/metaEvents"
+import { ServerMainContent, useServerMain } from "@/lib/serverMain"
 import {
   matchedPage,
   pagePath,
@@ -28,12 +29,6 @@ import Header from "./Header"
 import InstantScrollOnNavigate from "./InstantScrollOnNavigate"
 
 /**
- * Path of the last Meta PageView. Module-level, so a remount of the layout
- * (or Strict Mode running effects twice) never repeats one.
- */
-let lastPageView: string | undefined
-
-/**
  * Meta PageView: the first page and each route change. Filter, sort and View
  * More only change the query string, which is the same page. Rendered
  * before the page itself, because React runs effects in render order: so a
@@ -41,18 +36,15 @@ let lastPageView: string | undefined
  * PageView, as Meta expects.
  */
 function MetaPageView({ path }: { path: string }) {
-  useEffect(() => {
-    if (lastPageView === path) return
-    lastPageView = path
-    trackMetaEvent("PageView")
-  }, [path])
+  useEffect(() => metaPageView(path), [path])
   return null
 }
 
 /** Shared frame for every page: skip link, header, main landmark, footer. */
 export default function SiteLayout() {
   const mainRef = useRef<HTMLElement>(null)
-  const { pathname, search, hash } = useLocation()
+  const { pathname, search, hash, key } = useLocation()
+  const serverMain = useServerMain(key)
   const matches = useMatches()
   const { t, locale } = useI18n()
   // Product titles follow the live catalogue as it loads.
@@ -115,7 +107,9 @@ export default function SiteLayout() {
   }
 
   // The Unisex footer link follows the catalogue (shown once it has unisex products).
-  const showUnisex = catalog.available && catalogHasGender("unisex")
+  const showUnisex = catalog.available
+    ? catalogHasGender("unisex")
+    : serverMain?.unisex === true
   const site = useMemo(() => getSiteNavigation(t, showUnisex), [t, showUnisex])
   // WhatsApp is the launcher's own "Chat with us" action, so it is not
   // repeated among the accounts to follow.
@@ -146,7 +140,9 @@ export default function SiteLayout() {
         navigation={site.mainNavigation}
       />
       <main id="main" ref={mainRef} tabIndex={-1}>
-        {unknownLanguage ? (
+        {serverMain ? (
+          <ServerMainContent main={serverMain} />
+        ) : unknownLanguage ? (
           <NotFoundPage />
         ) : catalogPending ? (
           <div className="page-pending" />

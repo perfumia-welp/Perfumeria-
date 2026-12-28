@@ -5,6 +5,7 @@ import { createProductRepository, parseProductSource } from "../../src/services/
 import { featuredOrder, merchandisingTier, offerCarousel } from "../../src/services/products/merchandising.ts"
 import { parseSizeMl } from "../../src/services/products/size.ts"
 import { createCatalogHandler } from "../../supabase/functions/company-catalog/handler.ts"
+import { pairControls } from "../../src/lib/controlPairs.ts"
 import { cardSale, cheapestOptionSale, highestSalePercentage, productSale } from "../../src/lib/productSale.ts"
 
 test("sale presentation uses the trusted pair and rounds only its visual percentage", () => {
@@ -399,6 +400,38 @@ test("repository: merges empty or partial Supabase data, skips malformed rows, d
   assert.equal(repo.getDetail(20, "en"), undefined)
   await Promise.all([repo.loadDetail(20), repo.loadDetail(20)]); await repo.loadDetail(20)
   assert.equal(details, 1); assert.equal(repo.getDetail(20, "ar").variations[0].options[0].name.ar, "بدون علبة")
+})
+test("repository: priming the same catalogue again only takes in the details that changed", () => {
+  let built = 0
+  const counted = new Proxy({ ...row }, { get: (target, key) => (key === "name" && built++, target[key]) })
+  const snapshot = { products: [counted, { ...row, id: 20 }], categoryNames: {}, metadata: [], gallery: [] }
+  const repo = createProductRepository(repoOptions())
+  const detail = { ...row, id: 20, is_variation_available: true, variations: [boxVariation] }
+  repo.prime(snapshot, [])
+  const first = repo.getCatalog("en")
+  const reads = built
+  assert.ok(reads > 0)
+  assert.equal(repo.getDetail(20, "en"), undefined)
+  repo.prime(snapshot, [detail])
+  assert.equal(repo.getCatalog("en"), first); assert.equal(built, reads)
+  const shown = repo.getDetail(20, "en")
+  assert.equal(shown.variations.length, 1)
+  repo.prime(snapshot, [detail])
+  assert.equal(repo.getDetail(20, "en"), shown)
+  repo.prime(snapshot, [])
+  assert.equal(repo.getDetail(20, "en"), undefined, "a detail no longer given is no longer shown")
+  repo.prime({ ...snapshot, products: [{ ...row, name: "Renamed 50ml" }] }, [])
+  assert.equal(repo.getCatalog("en").length, 1); assert.match(repo.getCatalog("en")[0].name, /Renamed/)
+})
+test("handover: a control pressed on the server's page is found again in the app's, whatever was added around it", () => {
+  const server = ["menu", "add A", "add B", "previous", "next", "chat"]
+  // The Offers rail loops once measured: a pause button appears (its hidden copies are left out before).
+  assert.deepEqual(pairControls(server, ["menu", "add A", "add B", "pause", "previous", "next", "chat"]), [0, 1, 2, 4, 5, 6])
+  // A control that changed (already in the wishlist) has no counterpart; the others keep theirs.
+  assert.deepEqual(pairControls(["wish /p-1", "wish /p-2"], ["remove /p-1", "wish /p-2"]), [undefined, 1])
+  // Identical controls pair in order.
+  assert.deepEqual(pairControls(["x", "x"], ["x", "x"]), [0, 1])
+  assert.deepEqual(pairControls(["x", "x"], ["x"]), [undefined, undefined], "never a guess between identical ones")
 })
 // The public API needs no token; one is still never leaked if a future upstream requires it.
 const server = { ...config, baseUrl: "https://company.example.test", token: "TEST_SECRET", allowedOrigin: "https://shop.example.test" }

@@ -6,7 +6,14 @@ import {
   type RefObject,
 } from "react"
 import { stripLocale } from "@/i18n/locales"
+import { pairControls } from "@/lib/controlPairs"
+import { metaPageView } from "@/lib/metaEvents"
 import { pagePath } from "@/lib/pageSeo"
+import {
+  holdServerMain,
+  isServerMainHeld,
+  releaseServerMain,
+} from "@/lib/serverMain"
 import { showsBeforeCatalog } from "@/router/paths"
 import { router } from "@/router/router"
 import {
@@ -24,8 +31,10 @@ import {
  * The handover from the server's HTML (server/seoPages.mjs) to the app.
  *
  * A page that arrives with its content stays on screen until the app can show
- * the same page, complete, and is then replaced in one step. Starting earlier
- * would swap real content for loading placeholders and back again.
+ * the same page, complete: replacing it earlier would swap real content for
+ * loading placeholders and back again. Home and listings are replaced in two
+ * steps, because only their products need the whole catalogue: first
+ * everything around <main>, then <main> itself (lib/serverMain.tsx).
  */
 
 /**
@@ -45,12 +54,17 @@ const routerReady = () =>
     })
   })
 
-const catalogSettled = () =>
+// A failed full load is not the end while the first products may still come:
+// until then the app would only have an empty page to show.
+const isSettled = () =>
+  getCatalogState().complete ||
+  (getCatalogState().failed && isCatalogAvailable())
+
+export const catalogSettled = () =>
   new Promise<void>((resolve) => {
-    const settled = () => getCatalogState().complete || getCatalogState().failed
-    if (settled()) return resolve()
+    if (isSettled()) return resolve()
     const stop = subscribeCatalog(() => {
-      if (!settled()) return
+      if (!isSettled()) return
       stop()
       resolve()
     })
@@ -58,21 +72,12 @@ const catalogSettled = () =>
     initializeCatalog().catch(() => resolve())
   })
 
-/** The first products are in, the load failed, or the app shows this page without them. */
-const catalogUsable = () =>
-  new Promise<void>((resolve) => {
-    const usable = () =>
-      isCatalogAvailable() ||
-      getCatalogState().failed ||
-      showsBeforeCatalog(stripLocale(pagePath(router.state.location.pathname)))
-    if (usable()) return resolve()
-    const stop = subscribeCatalog(() => {
-      if (!usable()) return
-      stop()
-      resolve()
-    })
-    initializeCatalog().catch(() => resolve())
-  })
+/** The app shows this page with placeholders until the products are in (home, listings). */
+const hasPlaceholders = () =>
+  showsBeforeCatalog(stripLocale(pagePath(router.state.location.pathname)))
+
+/** The first products are in, or nothing could be loaded. */
+const catalogUsable = () => initializeCatalog().catch(() => {})
 
 /**
  * Product details the server used for this page (box / no-box prices, the
@@ -80,6 +85,7 @@ const catalogUsable = () =>
  * still refreshes them from the company once shown.
  */
 function takeServerDetails() {
+  if (!isCatalogAvailable()) return
   const sent = document.getElementById("server-details")
   if (!sent) return
   try {
@@ -90,47 +96,116 @@ function takeServerDetails() {
   sent.remove()
 }
 
-/** Details need the catalogue first; a product page the server had no detail for asks for it now. */
+/**
+ * Home and listings start at once and keep the server's <main>. A product page
+ * waits for the whole catalogue, so it does not change again; a text page needs
+ * only what lets the app start. Details need the catalogue first; a product
+ * page the server had no detail for asks for it now.
+ */
 const pageReady = async () => {
-  await Promise.all([routerReady(), catalogSettled()])
-  if (!isCatalogAvailable()) return
-  takeServerDetails()
+  await routerReady()
+  if (hasPlaceholders()) return
   const { matches } = router.state
   const id = productIdFromSlug(matches[matches.length - 1]?.params.slug ?? "")
-  if (id && !getProductDetail(id, "en")) await loadProductDetail(id).catch(() => {})
+  await (id ? catalogSettled() : catalogUsable())
+  takeServerDetails()
+  if (id && isCatalogAvailable() && !getProductDetail(id, "en")) await loadProductDetail(id).catch(() => {})
 }
 
 /*
  * What a visitor did on the server's HTML, which has no code behind it: the
- * last button pressed and the options picked. Its controls and the app's are
- * the same ones in the same order, so each is repeated on its counterpart.
+ * last button pressed and the options picked. Each is repeated on the app's
+ * own control of the same kind, label and product (lib/controlPairs.ts).
  */
 const CONTROLS = "button, input, select"
-let controls: HTMLElement[] = []
-let pressed: HTMLElement | null = null
-const notePress = (event: MouseEvent) => {
-  pressed = (event.target as Element).closest?.("button") ?? null
+/** Copies the app adds so a rail can loop: never the visitor's own choice. */
+const LOOP_COPY = '[inert][aria-hidden="true"]'
+interface ServerControls {
+  controls: HTMLElement[]
+  keys: string[]
 }
+const inMain = (control: Element) => control.closest("#main") !== null
+/** The last button pressed in <main> and around it: they are replaced at different times. */
+let pressedInMain: HTMLElement | null = null
+let pressedAround: HTMLElement | null = null
+const notePress = (event: MouseEvent) => {
+  const target = event.target as Element
+  const button = target.closest?.("button") ?? null
+  if (button && inMain(button)) pressedInMain = button
+  else pressedAround = button
+}
+const stopNoting = () => document.removeEventListener("click", notePress, true)
+
+const readControls = (controls: HTMLElement[]): ServerControls => ({
+  controls,
+  keys: controls.map(controlKey),
+})
+let around: ServerControls = { controls: [], keys: [] }
+let inside: ServerControls = { controls: [], keys: [] }
 
 /** Call just before the app replaces the page. */
-export function keepServerControls(root: HTMLElement) {
-  document.removeEventListener("click", notePress, true)
-  controls = [...root.querySelectorAll<HTMLElement>(CONTROLS)]
+export function takeServerPage(root: HTMLElement) {
+  // While <main> is swapped the page must not get shorter, or the browser
+  // would pull a visitor who has scrolled down back up. Undone in Finish.
+  document.body.style.minHeight = `${document.documentElement.scrollHeight}px`
+  const controls = [...root.querySelectorAll<HTMLElement>(CONTROLS)]
+  around = readControls(controls.filter((control) => !inMain(control)))
+  inside = readControls(controls.filter(inMain))
+  const main = root.querySelector("#main")
+  if (!main || !hasPlaceholders() || isSettled()) {
+    stopNoting()
+    takeServerDetails()
+    return
+  }
+  const nodes = [...main.childNodes]
+  const locationKey = router.state.location.key
+  holdServerMain({
+    nodes,
+    locationKey,
+    unisex: root.querySelector('footer a[href*="gender=unisex"]') !== null,
+    onReplaced: () => {
+      stopNoting()
+      finishPage()
+      // The visitor went to another page: nothing there is theirs to repeat.
+      if (router.state.location.key !== locationKey) return
+      window.setTimeout(() => repeatVisitorInput(inside, pressedInMain, true))
+    },
+  })
+  void catalogSettled().then(() => {
+    takeServerDetails()
+    releaseServerMain()
+  })
 }
 
-const sameControl = (a: HTMLElement, b?: HTMLElement) =>
-  b !== undefined &&
-  a.tagName === b.tagName &&
-  a.getAttribute("aria-label") === b.getAttribute("aria-label") &&
-  a.getAttribute("value") === b.getAttribute("value") &&
-  a.textContent === b.textContent
+/** What a control is: kind, label, and the product of its card. */
+const controlKey = (control: HTMLElement) =>
+  JSON.stringify([
+    control.tagName,
+    control.getAttribute("type"),
+    control.getAttribute("aria-label"),
+    control.getAttribute("value"),
+    control.textContent,
+    control.closest("article, li")?.querySelector("a[href]")?.getAttribute("href"),
+  ])
 
-function repeatVisitorInput() {
-  const now = document.querySelectorAll<HTMLElement>(`#root :is(${CONTROLS})`)
-  const button = pressed
+function repeatVisitorInput(
+  { controls, keys }: ServerControls,
+  button: HTMLElement | null,
+  main: boolean,
+) {
+  const now = [
+    ...document.querySelectorAll<HTMLElement>(`#root :is(${CONTROLS})`),
+  ].filter(
+    (control) => inMain(control) === main && !control.closest(LOOP_COPY),
+  )
+  const pairs = pairControls(keys, now.map(controlKey))
+  const counterpart = (index: number) => {
+    const pair = pairs[index]
+    return pair === undefined ? undefined : now[pair]
+  }
   controls.forEach((control, index) => {
-    const match = now[index]
-    if (!sameControl(control, match)) return
+    const match = counterpart(index)
+    if (!match) return
     const picked =
       control instanceof HTMLInputElement &&
       control.checked &&
@@ -144,23 +219,36 @@ function repeatVisitorInput() {
   })
   // Last, so "Add to bag" sees the option picked before it.
   if (button) {
-    const match = now[controls.indexOf(button)]
-    if (sameControl(button, match)) window.setTimeout(() => match.click())
+    const match = counterpart(controls.indexOf(button))
+    if (match) window.setTimeout(() => match.click())
   }
-  controls = []
-  pressed = null
+}
+
+/** The app's page has replaced the server's: before the paint that shows it. */
+function finishPage() {
+  // The photos are already loaded: paint them with this frame, not the next.
+  document.querySelectorAll<HTMLImageElement>("#root img").forEach((image) => {
+    image.decoding = "sync"
+  })
+  // The page adds its own structured data right after this.
+  document.head
+    .querySelectorAll('script[type="application/ld+json"][data-server]')
+    .forEach((script) => script.remove())
 }
 
 /** Resolves when the app can take over: at once unless the server sent the page's content. */
 export function readyToTakeOver(root: HTMLElement): Promise<unknown> | undefined {
   if (!root.hasAttribute("data-server-page")) return undefined
   document.addEventListener("click", notePress, true)
+  // The visitor is already looking at the page, and may leave before the app runs.
+  metaPageView(router.state.location.pathname)
   const limit = new Promise((resolve) =>
     window.setTimeout(resolve, HANDOVER_LIMIT_MS),
   )
   return Promise.race([
     pageReady(),
-    Promise.all([limit, routerReady(), catalogUsable()]),
+    // The product is in the page already: without it the app would show a skeleton.
+    Promise.all([limit, routerReady(), catalogUsable()]).then(takeServerDetails),
   ])
 }
 
@@ -176,20 +264,19 @@ function KeepScroll({ at }: { at: RefObject<number> }) {
 function Finish({ at }: { at: RefObject<number> }) {
   useLayoutEffect(() => {
     // The router starts a page at the top; this one was already being read.
-    if (at.current > 0) window.scrollTo(0, at.current)
-    const root = document.getElementById("root")
-    root?.removeAttribute("data-server-page")
-    // The photos are already loaded: paint them with this frame, not the next.
-    root?.querySelectorAll("img").forEach((image) => {
-      image.decoding = "sync"
-    })
-    document.head
-      .querySelectorAll('script[type="application/ld+json"][data-server]')
-      .forEach((script) => script.remove())
+    // At once: the site scrolls smoothly otherwise (styles/base.css).
+    if (at.current > 0)
+      window.scrollTo({ top: at.current, behavior: "instant" })
+    document.body.style.removeProperty("min-height")
+    document.getElementById("root")?.removeAttribute("data-server-page")
+    if (!isServerMainHeld()) finishPage()
   }, [at])
   // After React has finished this update, so each click is handled as a new one.
   useEffect(() => {
-    const timer = window.setTimeout(repeatVisitorInput)
+    const timer = window.setTimeout(() => {
+      repeatVisitorInput(around, pressedAround, false)
+      if (!isServerMainHeld()) repeatVisitorInput(inside, pressedInMain, true)
+    })
     return () => window.clearTimeout(timer)
   }, [])
   return null

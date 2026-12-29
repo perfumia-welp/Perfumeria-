@@ -20,7 +20,7 @@ import { catalogHasGender } from "@/services/catalog"
  * the current language's messages. Hrefs are English app paths: AppLink
  * prefixes them for the current language (/about → /ar/about).
  * Items without `href` are placeholders until the real company pages exist:
- * the footer shows them as plain text, never as links.
+ * the footer leaves them out until they have one.
  */
 
 export const brand = {

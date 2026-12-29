@@ -271,7 +271,7 @@
  */
 @media (max-width: 767px) {
   .hero-campaign {
-    height: clamp(680px, calc(100svh - var(--header-height)), 760px);
+    height: clamp(680px, calc(100svh - var(--header-row)), 760px);
   }
 
   .hero-campaign__backdrop {

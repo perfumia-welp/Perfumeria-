@@ -17,15 +17,11 @@ import "./GuidePage.css"
 
 const pad = (value: number) => String(value).padStart(2, "0")
 
-/** A fact's value, or the "To be confirmed" marker while the owner has not confirmed it. */
-function FactValue({ fact, unconfirmed }: { fact: GuideFact; unconfirmed: string }) {
+/** A confirmed fact; one the owner has not confirmed (value null) is not shown at all. */
+function FactValue({ fact }: { fact: GuideFact }) {
   return (
     <>
-      {fact.value === null ? (
-        <span className="guide-fact__pending">{unconfirmed}</span>
-      ) : (
-        <span className="guide-fact__value">{fact.value}</span>
-      )}
+      <span className="guide-fact__value">{fact.value}</span>
       {fact.note && <span className="guide-fact__note">{fact.note}</span>}
     </>
   )
@@ -142,18 +138,20 @@ function Guide({ guide }: { guide: GuideContent }) {
                       </span>
                     )}
                   </th>
-                  {comparison.columns.map((column) => (
-                    <td
-                      key={column.key}
-                      className="guide-fact"
-                      data-label={column.label}
-                    >
-                      <FactValue
-                        fact={entry.facts[column.key]}
-                        unconfirmed={chrome.unconfirmed}
-                      />
-                    </td>
-                  ))}
+                  {comparison.columns.map((column) =>
+                    entry.facts[column.key].value === null ? (
+                      // Keeps the columns lined up; nothing is claimed.
+                      <td key={column.key} className="guide-fact guide-fact--empty" />
+                    ) : (
+                      <td
+                        key={column.key}
+                        className="guide-fact"
+                        data-label={column.label}
+                      >
+                        <FactValue fact={entry.facts[column.key]} />
+                      </td>
+                    ),
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -183,17 +181,16 @@ function Guide({ guide }: { guide: GuideContent }) {
             </header>
             <div className="guide-section__body">
               <dl className="guide-facts">
-                {comparison.columns.map((column) => (
-                  <div key={column.key} className="guide-facts__item guide-fact">
-                    <dt>{column.label}</dt>
-                    <dd>
-                      <FactValue
-                        fact={entry.facts[column.key]}
-                        unconfirmed={chrome.unconfirmed}
-                      />
-                    </dd>
-                  </div>
-                ))}
+                {comparison.columns
+                  .filter((column) => entry.facts[column.key].value !== null)
+                  .map((column) => (
+                    <div key={column.key} className="guide-facts__item guide-fact">
+                      <dt>{column.label}</dt>
+                      <dd>
+                        <FactValue fact={entry.facts[column.key]} />
+                      </dd>
+                    </div>
+                  ))}
               </dl>
               <p className="guide-section__lede">{entry.details}</p>
             </div>

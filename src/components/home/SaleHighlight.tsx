@@ -29,8 +29,8 @@ const savesData = () =>
  * mock catalogue (film beside an editorial headline, hairline terms row and
  * a text link), carrying today's real offer: "Up to X% Off", where X is the
  * highest discount a product card shows in the live catalogue right now
- * (useHighestSale), never a fixed figure. While that is being worked out the
- * section holds its place with the copy hidden and no figure; with no
+ * (useHighestSale), never a fixed figure. The section shows at once: until
+ * the figure is known it reads "Selected Offers", with no figure; with no
  * genuine sale (or the mock catalogue, or a failed load) it is left out.
  *
  * The film never blocks the page: nothing but the lazy poster loads until
@@ -76,8 +76,7 @@ export default function SaleHighlight() {
   }, [showVideo])
 
   if (sale.status === "none") return null
-  const pending = sale.status === "pending"
-  const figure = pending ? "" : copy.figure(sale.percentage)
+  const percentage = sale.status === "ready" ? sale.percentage : undefined
 
   const togglePaused = () => {
     const video = videoRef.current
@@ -95,8 +94,7 @@ export default function SaleHighlight() {
     <Container
       as="section"
       className="sale-highlight"
-      aria-labelledby={pending ? undefined : "sale-highlight-title"}
-      aria-busy={pending || undefined}
+      aria-labelledby="sale-highlight-title"
     >
       <div className="sale-highlight__card">
         <div
@@ -133,31 +131,33 @@ export default function SaleHighlight() {
           )}
         </div>
 
-        <div
-          className={`sale-highlight__copy${pending ? " is-pending" : ""}`}
-          aria-hidden={pending || undefined}
-        >
+        <div className="sale-highlight__copy">
           <p className="eyebrow">{copy.eyebrow}</p>
           <h2
             id="sale-highlight-title"
             className="editorial-heading sale-highlight__title"
           >
-            {copy.lead} <br />
-            <em>
-              <bdi dir="ltr">{figure}</bdi>
-            </em>
-            {copy.trail && <> {copy.trail}</>}
+            {percentage === undefined ? (
+              <>
+                {copy.plainLead} <br />
+                <em>{copy.plainFigure}</em>
+              </>
+            ) : (
+              <>
+                {copy.lead} <br />
+                <em>
+                  <bdi dir="ltr">{copy.figure(percentage)}</bdi>
+                </em>
+                {copy.trail && <> {copy.trail}</>}
+              </>
+            )}
           </h2>
           <p className="sale-highlight__description">{copy.description}</p>
           <p className="sale-highlight__terms">
-            <span>{pending ? "" : copy.discountLabel(sale.percentage)}</span>
+            {percentage !== undefined && <span>{copy.discountLabel(percentage)}</span>}
             <span>{copy.noCode}</span>
           </p>
-          {pending ? (
-            <span className="sale-highlight__link-placeholder" />
-          ) : (
-            <TextLink link={{ label: copy.cta, href: paths.products }} />
-          )}
+          <TextLink link={{ label: copy.cta, href: paths.products }} />
         </div>
       </div>
     </Container>

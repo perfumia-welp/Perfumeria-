@@ -42,7 +42,7 @@ export default {
     subtotal: "المجموع الفرعي",
     shipping: "الشحن",
     tax: "الضريبة",
-    calculatedAtCheckout: "تُحتسب عند إتمام الطلب",
+    calculatedAtCheckout: "يُحتسب عند إتمام الطلب",
     promoToggle: "هل لديك رمز خصم؟",
     promoLabel: "رمز الخصم",
     promoPlaceholder: "رمز الخصم",

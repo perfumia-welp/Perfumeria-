@@ -33,7 +33,11 @@ export default function ContactPage() {
                 <dd>
                   {detail.href ? (
                     <AppLink href={detail.href}>
-                      {detail.lines.join(" ")}
+                      {detail.ltr ? (
+                        <bdi dir="ltr">{detail.lines.join(" ")}</bdi>
+                      ) : (
+                        detail.lines.join(" ")
+                      )}
                     </AppLink>
                   ) : (
                     detail.lines.map((line) => (

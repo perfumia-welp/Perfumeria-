@@ -4,7 +4,7 @@
   align-items: center;
   border-bottom: 1px solid color-mix(in srgb, var(--color-border) 70%, transparent);
   display: flex;
-  height: var(--header-height);
+  height: var(--header-row);
   justify-content: space-between;
   padding-inline: var(--gutter);
 }

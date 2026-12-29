@@ -50,7 +50,7 @@ import {
   sameLines,
   writeJournal,
 } from "./bagSync"
-import "./BagNotice.css"
+import { BagNoticeContext } from "./bagNoticeContext"
 
 const NOTICE_DURATION_MS = 2200
 /** The longer "kept for this visit only" notice stays up long enough to read. */
@@ -658,10 +658,9 @@ export default function BagProvider({ children }: { children: ReactNode }) {
 
   return (
     <BagContext.Provider value={value}>
-      {children}
-      <div className={`bag-notice${notice ? " is-visible" : ""}`} role="status">
-        {noticeText}
-      </div>
+      <BagNoticeContext.Provider value={noticeText}>
+        {children}
+      </BagNoticeContext.Provider>
     </BagContext.Provider>
   )
 }

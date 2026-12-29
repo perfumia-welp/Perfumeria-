@@ -30,6 +30,8 @@ const LOAD_WAIT_MS = 10_000
 const OPTIONS_WAIT_MS = 4000
 const DETAIL_FRESH_MS = 2 * 60 * 1000
 const DETAIL_MAX_STALE_MS = 10 * 60 * 1000
+/** Option prices behind the Home offer's figure are re-read at this age, before they are too old to use. */
+const SALE_REFRESH_MS = 8 * 60 * 1000
 /** After a failed detail request that product is not asked for again this long: orders use the same company API. */
 const DETAIL_RETRY_MS = 30 * 1000
 const DETAIL_ENTRIES = 1000
@@ -76,6 +78,7 @@ const SHELL_TAGS = [
   /\s*<meta\s[^>]*name=["'](?:description|robots|twitter:[a-z:]+)["'][^>]*>/gi,
   /\s*<meta\s[^>]*property=["']og:[a-z:_]+["'][^>]*>/gi,
 ]
+const SALE_UNKNOWN = { status: "unknown" }
 const EMPTY_ROOT = '<div id="root"></div>'
 const BOOT = '<div id="boot"'
 
@@ -119,7 +122,7 @@ function assetsReader(file) {
 }
 
 /** Puts a rendered page into the shell. `page` is escaped by the renderer. */
-function compose({ bare: shell, unlisted }, page, assets, details) {
+function compose({ bare: shell, unlisted }, page, assets, details, sale) {
   const known = (href) => !shell.includes(`"${href}"`)
   const head = unlisted ? page.head.replace(/<meta name="robots"[^>]*>/, () => unlisted) : page.head
   const links = [
@@ -136,6 +139,10 @@ function compose({ bare: shell, unlisted }, page, assets, details) {
     .replace(EMPTY_ROOT, () => `<div id="root" data-server-page>${page.body}</div>${
       details.length
         ? `\n    <script type="application/json" id="server-details">${JSON.stringify(details).replace(/</g, "\\u003c")}</script>`
+        : ""
+    }${
+      sale && sale.status !== "unknown"
+        ? `\n    <script type="application/json" id="server-sale">${JSON.stringify(sale)}</script>`
         : ""
     }`)
 }
@@ -204,9 +211,11 @@ function completeness(expected, now) {
  * @param {{ get(): Promise<object> }} [options.siteContact]
  * @param {number} [options.expectedProducts]
  * @param {number} [options.waitMs]
- * @returns {((req: object, res: object) => Promise<boolean>) & { warm(): Promise<void> }}
+ * @returns {((req: object, res: object) => Promise<boolean>) & { warm(): Promise<void>, saleHighlight(): Promise<object>, refreshSale(): Promise<void> }}
  *        Whether it answered. `warm()` reads the box / no-box prices once, so
- *        the first visitors' product cards already have them.
+ *        the first visitors' product cards already have them. `saleHighlight()`
+ *        is the Home offer's figure; `refreshSale()`, run every minute, keeps it
+ *        ready.
  */
 export function createSeoPages({
   bundle,
@@ -364,6 +373,42 @@ export function createSeoPages({
     }
   }
 
+  /*
+   * The highest discount a product card shows, for the Home offer panel and
+   * popup. Never guessed and never old: it needs every discounted box / no-box
+   * price, each read within DETAIL_MAX_STALE_MS and agreeing with the list;
+   * the product that sets the figure is checked again after DETAIL_FRESH_MS.
+   * Waits for no company request: missing prices are read in the background.
+   */
+  const saleFrom = ({ rows, complete, snapshot }) => {
+    if (!complete) return SALE_UNKNOWN
+    const data = { snapshot, details: knownDetails(rows) }
+    const ageOf = (id) => {
+      const held = details.get(id)
+      return held && (!held.row || agrees(held.row, rows.get(id))) ? now() - held.at : Infinity
+    }
+    const reread = (id) => void refreshDetail(id).catch(() => {})
+    let waiting = false
+    for (const id of bundle.saleCandidates(data)) {
+      const age = ageOf(id)
+      if (age >= SALE_REFRESH_MS) reread(id)
+      if (age >= DETAIL_MAX_STALE_MS) waiting = true
+    }
+    if (waiting) return SALE_UNKNOWN
+    const { percentage, ids } = bundle.highestSale(data)
+    for (const id of ids) if (rows.get(id)?.is_variation_available && ageOf(id) >= DETAIL_FRESH_MS) reread(id)
+    return percentage === undefined ? { status: "none" } : { status: "ready", percentage }
+  }
+  const saleHighlight = async () => {
+    if (!live) return { status: "none" }
+    try {
+      return saleFrom(await readCatalog())
+    } catch (error) {
+      log("Offer figure unavailable", { category: "sale_highlight", name: error?.name, message: String(error?.message).slice(0, 200) })
+      return SALE_UNKNOWN
+    }
+  }
+
   /** The data a page needs, or null when the catalogue cannot give it now. */
   const dataFor = async ({ kind, productId }) => {
     if (kind === "static") {
@@ -379,7 +424,17 @@ export function createSeoPages({
       return null
     }
     const { rows, snapshot } = current
-    if (kind === "catalog") return current.complete ? { rows, snapshot, details: knownDetails(rows) } : null
+    if (kind === "catalog") {
+      if (!current.complete) return null
+      // A figure that fails must never take the page with it.
+      let sale = SALE_UNKNOWN
+      try {
+        if (live) sale = saleFrom(current)
+      } catch (error) {
+        log("Offer figure unavailable", { category: "sale_highlight", name: error?.name, message: String(error?.message).slice(0, 200) })
+      }
+      return { rows, snapshot, details: knownDetails(rows), sale }
+    }
     if (!live) return {}
     const listed = rows.get(productId)
     // Without options the detail holds nothing the list does not.
@@ -415,7 +470,7 @@ export function createSeoPages({
         return true
       }
       const rendered = await bundle.renderPage(req.originalUrl, data)
-      const html = compose(shell, rendered, readAssets()[page.chunk] ?? { css: [], js: [] }, detailsFor(data, rendered.productIds))
+      const html = compose(shell, rendered, readAssets()[page.chunk] ?? { css: [], js: [] }, detailsFor(data, rendered.productIds), data.sale)
       if (data.rows) refreshShown(rendered.productIds, data.rows)
       if (rendered.css) allowStyle(res, rendered.css)
       res.setHeader("Cache-Control", "no-cache")
@@ -432,6 +487,8 @@ export function createSeoPages({
     const { rows } = await readCatalog()
     await Promise.all([...rows.values()].filter((row) => row.is_variation_available).map((row) => refreshDetail(row.id).catch(() => {})))
   }
+  seoPages.saleHighlight = saleHighlight
+  seoPages.refreshSale = async () => void (await saleHighlight())
   return seoPages
 }
 

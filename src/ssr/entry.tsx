@@ -21,6 +21,7 @@ import {
 } from "@/i18n/locales"
 import { getMessages, loadMessages } from "@/i18n/messages"
 import { bagPromotion } from "@/lib/buy4Promotion"
+import { cardSale, highestSalePercentage } from "@/lib/productSale"
 import {
   absoluteUrl,
   alternateLinks,
@@ -37,8 +38,11 @@ import {
 import { collectStructuredData } from "@/lib/structuredData"
 import { basename, routes } from "@/router/routes"
 import {
+  getCatalog,
   getCatalogState,
+  getProductDetail,
   isCatalogAvailable,
+  needsOptionChoice,
   PAGE_SIZE,
   primeCatalog,
   productIdFromSlug,
@@ -46,6 +50,7 @@ import {
 } from "@/services/catalog"
 import type { WelpProduct } from "@/services/products/adapter"
 import type { CatalogSnapshot } from "@/services/products/repository"
+import { saleStore, type HighestSale } from "@/services/saleHighlight"
 import { loadSupplemental as readSupplemental } from "@/services/products/supplemental"
 import { parseWelpCatalog } from "@/services/products/welp"
 import type { SiteContact } from "@/services/siteContact"
@@ -146,6 +151,8 @@ export interface PageData {
   /** Company details already read. The same array is reused until one changes. */
   details?: WelpProduct[]
   contact?: SiteContact
+  /** The Home offer's figure, when the server knows it. */
+  sale?: HighestSale
 }
 
 export interface RenderedPage {
@@ -169,6 +176,39 @@ const handler = createStaticHandler(routes, { basename })
 /** What the shared catalogue holds now, so an unchanged one is not read again. */
 let primed: PageData = {}
 
+function prime(data: PageData) {
+  if (data.snapshot && (data.snapshot !== primed.snapshot || data.details !== primed.details)) {
+    primeCatalog(data.snapshot, data.details ?? [])
+    primed = data
+  }
+}
+
+/** Products whose card discount only their detail can tell: box / no box, listed as discounted. */
+export function saleCandidates(data: PageData) {
+  prime(data)
+  return getCatalog().flatMap((product) =>
+    product.productId !== undefined && needsOptionChoice(product) &&
+    !product.variations?.length && product.compareAtPrice !== undefined
+      ? [product.productId]
+      : [],
+  )
+}
+
+/**
+ * The highest discount a product card shows, by the cards' own rule
+ * (lib/productSale), and the products that show it.
+ */
+export function highestSale(data: PageData) {
+  prime(data)
+  const sales = getCatalog().map((product) => ({
+    id: product.productId,
+    sale: cardSale(product, product.productId !== undefined ? getProductDetail(product.productId, "en") : undefined),
+  }))
+  const percentage = highestSalePercentage(sales.map((item) => item.sale))
+  const ids = sales.flatMap((item) => (item.id !== undefined && item.sale?.percentage === percentage && percentage !== undefined ? [item.id] : []))
+  return { percentage, ids }
+}
+
 export async function renderPage(href: string, data: PageData = {}): Promise<RenderedPage> {
   const { pathname, search, handle, params, unknownLanguage } = match(href)
   const locale = unknownLanguage ? "en" : localeFromParam(params.lang)
@@ -179,10 +219,8 @@ export async function renderPage(href: string, data: PageData = {}): Promise<Ren
   if (context instanceof Response) throw new Error("Unexpected redirect")
 
   // From here to the end nothing waits, so two requests never mix their data.
-  if (data.snapshot && (data.snapshot !== primed.snapshot || data.details !== primed.details)) {
-    primeCatalog(data.snapshot, data.details ?? [])
-    primed = data
-  }
+  prime(data)
+  saleStore.set(data.sale ?? { status: "unknown" })
   if (data.contact) primeSiteContact(data.contact)
 
   const seo = pageSeo({

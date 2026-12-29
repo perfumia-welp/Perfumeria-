@@ -18,7 +18,7 @@ export type GuideText = Array<string | GuideLink>
 export interface GuideFact {
   /**
    * The approved value as shown. `null` means the owner has not confirmed it
-   * yet: the page says so (`chrome.unconfirmed`) instead of guessing a value.
+   * yet: the page leaves it out instead of guessing a value.
    */
   value: string | null
   /** A smaller qualifier under the value, e.g. "Sometimes 10%–20%". */
@@ -82,7 +82,5 @@ export interface GuideContent {
   chrome: {
     /** Right-aligned detail in the page intro. */
     meta: string
-    /** Shown in place of a fact the owner has not confirmed yet. */
-    unconfirmed: string
   }
 }

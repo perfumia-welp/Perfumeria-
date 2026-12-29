@@ -8,6 +8,7 @@ import {
   type FocusEvent,
   type PointerEvent,
 } from "react"
+import { whatsappChatUrl } from "@/config/company"
 import { useI18n } from "@/i18n/i18nContext"
 import type { SocialLink } from "@/types/content"
 import AppLink from "../ui/AppLink"
@@ -28,8 +29,6 @@ interface ContactLauncherProps {
   /** Accounts for the "Follow" row. */
   socialLinks: SocialLink[]
   newTabLabel: string
-  /** Bag and Checkout: the phone WhatsApp action is in the page, not floating. */
-  docked?: boolean
 }
 
 function ActionRow({
@@ -93,8 +92,9 @@ function ActionRow({
 }
 
 /**
- * Floating contact launcher: one support pill (agent portrait, "Need help?")
- * fixed at the end corner of the viewport that discloses a small panel with the ways to reach the company.
+ * Contact launcher: one support pill (agent portrait, "Need help?") at the end
+ * of the page's content that discloses a small panel with the ways to reach
+ * the company. It is part of the page, never floating over it.
  *
  * The panel is open while it is pinned (a click, tap or keyboard press on the
  * launcher) or previewed (a mouse resting on the launcher or the panel).
@@ -104,7 +104,6 @@ function ActionRow({
 export default function ContactLauncher({
   socialLinks,
   newTabLabel,
-  docked = false,
 }: ContactLauncherProps) {
   const { t } = useI18n()
   const copy = t.contactLauncher
@@ -256,23 +255,19 @@ export default function ContactLauncher({
           </div>
         </div>
       </aside>
-      {!docked && <MobileWhatsApp />}
+      <MobileWhatsApp />
     </>
   )
 }
 
-/**
- * The phone layout's WhatsApp action: a floating pill on most pages. On the
- * Bag and Checkout pages it is placed in the page instead (SiteLayout), so it
- * never sits over their checkout, submit, quantity or remove controls.
- */
-export function MobileWhatsApp({ docked = false }: { docked?: boolean }) {
+/** The phone layout's WhatsApp action, in place of the support pill. */
+function MobileWhatsApp() {
   const { t } = useI18n()
   const copy = t.contactLauncher
   return (
     <a
-      className={`mobile-whatsapp${docked ? " mobile-whatsapp--docked" : ""}`}
-      href="https://wa.me/201278166686"
+      className="mobile-whatsapp mobile-whatsapp--docked"
+      href={whatsappChatUrl}
       target="_blank"
       rel="noopener noreferrer"
       aria-label={`${copy.actions.chat.label} (${copy.actions.chat.hint})`}

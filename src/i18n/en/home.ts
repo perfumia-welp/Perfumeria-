@@ -65,6 +65,9 @@ export default {
     lead: "Up to",
     figure: (percentage: number) => `${percentage}%`,
     trail: "Off",
+    /** The headline while the figure is not known: never a guessed number. */
+    plainLead: "Selected",
+    plainFigure: "Offers",
     description: "Discover special prices on selected perfumes.",
     cta: "Shop the Offers",
     eyebrow: "Private Offers",

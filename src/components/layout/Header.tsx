@@ -1,16 +1,20 @@
-import { useEffect, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { useLocation } from "react-router"
 import { useAuth } from "@/auth/authContext"
 import { useBag } from "@/cart/bagContext"
+import { useBagNotice } from "@/cart/bagNoticeContext"
+import { whatsappChatUrl } from "@/config/company"
 import { useI18n } from "@/i18n/i18nContext"
 import { paths } from "@/router/paths"
 import type { NavigationItem } from "@/types/content"
 import AppLink from "../ui/AppLink"
 import IconButton from "../ui/IconButton"
+import SocialIcon from "../ui/SocialIcon"
 import LanguageSwitch from "./LanguageSwitch"
 import SearchOverlay from "../search/SearchOverlay"
 import MobileNav from "./MobileNav"
 import "./Header.css"
+import "@/cart/BagNotice.css"
 
 const MOBILE_NAV_ID = "mobile-navigation"
 const SEARCH_ID = "site-search"
@@ -35,6 +39,18 @@ export default function Header({
   const [menuOpen, setMenuOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
+  const notice = useBagNotice()
+  const noticeRef = useRef<HTMLDivElement>(null)
+
+  // The header grows by the message's height, and everything that keeps clear
+  // of the header (--header-height) moves with it, so the message covers nothing.
+  useLayoutEffect(() => {
+    const height = notice ? noticeRef.current?.offsetHeight : 0
+    if (!height) return
+    const root = document.documentElement
+    root.style.setProperty("--notice-height", `${height}px`)
+    return () => void root.style.removeProperty("--notice-height")
+  }, [notice])
 
   useEffect(() => {
     const updateScrolledState = () => setScrolled(window.scrollY > 0)
@@ -83,6 +99,15 @@ export default function Header({
           aria-controls={SEARCH_ID}
           onClick={() => setSearchOpen(true)}
         />
+        <a
+          className="icon-button header-chat"
+          href={whatsappChatUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`${t.contactLauncher.actions.chat.label} (${t.footer.social.newTab})`}
+        >
+          <SocialIcon platform="whatsapp" />
+        </a>
         {/*
           Follows the live auth state: icon + Account when signed in, the
           words Sign In alone (on every screen size) when not. While Supabase
@@ -122,6 +147,10 @@ export default function Header({
           aria-controls={MOBILE_NAV_ID}
           onClick={() => setMenuOpen(true)}
         />
+      </div>
+
+      <div ref={noticeRef} className="bag-notice" role="status">
+        {notice}
       </div>
 
       <SearchOverlay

@@ -28,9 +28,9 @@ export default function ProductPrice({
   salePresentation?: boolean
   showPercentage?: boolean
   /**
-   * Cards and search: before an option is picked, show the cheapest option's
-   * own sale (cheapestOptionSale). The product page leaves this off and shows
-   * the picked option's sale instead.
+   * Cards, search and the product page: before an option is picked, show the
+   * cheapest option's own sale (cheapestOptionSale). Once picked, the picked
+   * option's sale shows instead.
    */
   optionSale?: boolean
 }) {

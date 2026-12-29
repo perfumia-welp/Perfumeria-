@@ -9,14 +9,9 @@ import SocialIcon from "../ui/SocialIcon"
 import NewsletterForm from "./NewsletterForm"
 import "./Footer.css"
 
-/** A real link, or plain text for a page that does not exist yet. */
-function FooterLink({ link }: { link: NavigationItem }) {
-  return link.href ? (
-    <AppLink href={link.href}>{link.label}</AppLink>
-  ) : (
-    <span className="site-footer__placeholder">{link.label}</span>
-  )
-}
+/** An item with no page yet (data/site.ts) is left out until it has one. */
+const leading = (links: NavigationItem[]) =>
+  links.filter((link): link is NavigationItem & { href: string } => Boolean(link.href))
 
 function Lines({ lines }: { lines: string[] }) {
   return lines.map((line, index) => (
@@ -72,9 +67,9 @@ export default function Footer({
             <nav key={group.title} aria-label={group.title}>
               <h2 className="site-footer__heading">{group.title}</h2>
               <ul>
-                {group.links.map((link) => (
+                {leading(group.links).map((link) => (
                   <li key={link.label}>
-                    <FooterLink link={link} />
+                    <AppLink href={link.href}>{link.label}</AppLink>
                   </li>
                 ))}
               </ul>
@@ -93,9 +88,9 @@ export default function Footer({
       <div className="site-footer__bottom">
         <span>{content.copyright}</span>
         <ul>
-          {legalLinks.map((link) => (
+          {leading(legalLinks).map((link) => (
             <li key={link.label}>
-              <FooterLink link={link} />
+              <AppLink href={link.href}>{link.label}</AppLink>
             </li>
           ))}
         </ul>

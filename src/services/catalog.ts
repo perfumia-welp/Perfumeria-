@@ -5,6 +5,7 @@ import { loadSupplemental } from "./products/supplemental"
 import { fetchWelpCatalog, fetchWelpFirstPage, fetchWelpProduct } from "./products/welp"
 import type { WelpProduct } from "./products/adapter"
 import { LIVE_CATALOG } from "@/config/catalog"
+import { arabicBrandNames } from "@/config/brandAliases"
 import { LIVE_PRODUCT_GENDER } from "@/config/productGender"
 import { catalog as mockCatalog, featuredProductIds, priceRanges as mockPriceRanges } from "@/data/catalog"
 import { DEFAULT_LOCALE, type Locale } from "@/i18n/locales"
@@ -368,6 +369,7 @@ export function normalizeSearchText(text: string) {
     .replace(/[أإآٱ]/g, "ا")
     .replace(/ى/g, "ي")
     .replace(/ة/g, "ه")
+    .replace(/ڤ/g, "ف")
     .replace(/(^|\s)ال(?=\S)/g, "$1")
     .trim()
 }
@@ -379,7 +381,8 @@ export function normalizeSearchText(text: string) {
  */
 function searchableText(product: Product, locale: Locale) {
   const locales = new Set<Locale>([DEFAULT_LOCALE, locale])
-  const parts = [product.name, product.brand ?? "", product.translations?.name.en ?? "", product.translations?.name.ar ?? "", product.category?.translations.en ?? "", product.category?.translations.ar ?? ""]
+  const companyName = product.translations?.name.en ?? product.name
+  const parts = [...arabicBrandNames(companyName), product.name, product.brand ?? "", product.translations?.name.en ?? "", product.translations?.name.ar ?? "", product.category?.translations.en ?? "", product.category?.translations.ar ?? ""]
   locales.forEach((language) => {
     const text = getMessages(language).catalog
     parts.push(

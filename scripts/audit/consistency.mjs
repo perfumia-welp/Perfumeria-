@@ -55,51 +55,22 @@ for (const width of [1440, 1024, 768, 390]) {
   )
 }
 
-// Phones: the WhatsApp action floats on most pages, so the footer ends with
-// room to scroll its last links clear of it. Bag and Checkout dock it in the
-// page instead (SiteLayout), so nothing floats and no room is added.
+// Phones: the WhatsApp action is part of the page, after its content, on every
+// page (SiteLayout). Nothing floats, so the footer needs no extra room.
 for (const route of ROUTES) {
   const page = await browser.newPage({ viewport: { width: 390, height: 900 } })
   trackErrors(page, report.errors)
   await page.goto(BASE + route, { waitUntil: "networkidle" })
-  const docked = route === "/cart"
   const result = await page.evaluate(() => {
-    window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" })
-    const floating = document.querySelector(".mobile-whatsapp:not(.mobile-whatsapp--docked)")
-    const button = floating?.getBoundingClientRect()
-    const footer = document.querySelector("footer")
-    const covered = button
-      ? [...footer.querySelectorAll("a, button, input")]
-          .filter((item) => {
-            const box = item.getBoundingClientRect()
-            return (
-              box.width > 0 &&
-              box.left < button.right &&
-              box.right > button.left &&
-              box.top < button.bottom &&
-              box.bottom > button.top
-            )
-          })
-          .map((item) => item.textContent.trim() || item.getAttribute("aria-label"))
-      : []
+    const action = document.querySelector(".contact-dock .mobile-whatsapp")
     return {
-      floats: Boolean(floating),
-      inPage: Boolean(document.querySelector("main .mobile-whatsapp--docked")),
-      covered,
-      padding: parseFloat(getComputedStyle(footer).paddingBottom),
+      inPage: Boolean(action),
+      fixed: Boolean(action) && getComputedStyle(action).position === "fixed",
+      padding: parseFloat(getComputedStyle(document.querySelector("footer")).paddingBottom),
     }
   })
-  check(
-    result.floats === !docked && result.inPage === docked && result.covered.length === 0,
-    `WhatsApp ${docked ? "docked in the page" : "floats, clear of the footer's links"}: ${route} @390`,
-    result,
-  )
-  // 32px is the footer's own padding; the 52px button's room belongs only to a floating action.
-  check(
-    docked ? result.padding === 32 : result.padding >= 32 + 52,
-    `footer room matches the WhatsApp action: ${route} @390`,
-    result.padding,
-  )
+  check(result.inPage && !result.fixed, `WhatsApp is in the page, not floating: ${route} @390`, result)
+  check(result.padding === 32, `footer keeps its own room only: ${route} @390`, result.padding)
   await page.close()
 }
 

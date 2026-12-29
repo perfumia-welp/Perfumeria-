@@ -259,6 +259,9 @@ function ProductDetail({
             <ProductPrice
               product={options.selected ?? product}
               className="pdp__price"
+              // Before a box / no-box choice: the cheapest option's own sale,
+              // the same price and discount as the card that led here.
+              optionSale
               salePresentation
               showPercentage
             />

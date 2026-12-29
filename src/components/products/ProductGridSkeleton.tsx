@@ -35,6 +35,10 @@ export function ProductSkeleton({
           <span className="product-card__price product-skeleton__price product-skeleton__line">
             {NBSP}
           </span>
+          {/* The card's button: its room only, so nothing moves when it arrives. */}
+          <span className="product-card__add" style={{ visibility: "hidden" }}>
+            {NBSP}
+          </span>
         </div>
       </div>
     )

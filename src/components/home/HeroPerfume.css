@@ -17,8 +17,8 @@
   /* Lets every layer size itself from the stage (cqw / cqh units). */
   container-type: size;
   /* Fills the viewport under the sticky header. */
-  height: calc(100vh - var(--header-height));
-  height: calc(100svh - var(--header-height));
+  height: calc(100vh - var(--header-row));
+  height: calc(100svh - var(--header-row));
   isolation: isolate;
   min-height: 560px;
   overflow: hidden;

@@ -13,6 +13,7 @@ import {
   perfumeSetDescription,
   perfumeSetName,
 } from "../../../shared/perfumeSetName.mjs"
+import { cleanProductText } from "./productText.ts"
 
 /*
  * The only place that knows Welp field names. Everything leaves as the
@@ -324,7 +325,8 @@ export function normalizeProduct(
     ? perfumeSetDescription(companyDescription)
     : companyDescription
   const name = useArName ? nameAr : shownName
-  const description = useArDescription ? descriptionAr : shownDescription
+  // Item codes and stray asterisks are not shown (productText.ts).
+  const description = cleanProductText(useArDescription ? descriptionAr : shownDescription)
 
   const composition = {
     top: meta?.top_notes ?? [],

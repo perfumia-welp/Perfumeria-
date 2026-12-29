@@ -182,7 +182,7 @@ main:focus {
 
 /*
  * A page still being decided (session restoring, bag loading, a redirect):
- * the footer and the docked WhatsApp wait, so they appear in their final place
+ * the footer and the contact actions wait, so they appear in their final place
  * rather than jumping down the screen. The height keeps the scrollbar steady,
  * and flow-root keeps a pending state's top margin inside main (it would
  * otherwise push main itself down, and main would jump back up afterwards).
@@ -193,6 +193,6 @@ main:has(.page-pending) {
 }
 
 main:has(.page-pending) ~ .site-footer,
-main:has(.page-pending) .mobile-whatsapp-dock {
+main:has(.page-pending) ~ .contact-dock {
   display: none;
 }

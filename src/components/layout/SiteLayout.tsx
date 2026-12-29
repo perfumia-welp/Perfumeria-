@@ -23,7 +23,7 @@ import NotFoundPage from "@/pages/NotFoundPage"
 import OfferSpotlightGate from "@/components/spotlight/OfferSpotlightGate"
 import { useCatalogState } from "@/hooks/useCatalogState"
 import { catalogHasGender } from "@/services/catalog"
-import ContactLauncher, { MobileWhatsApp } from "./ContactLauncher"
+import ContactLauncher from "./ContactLauncher"
 import Footer from "./Footer"
 import Header from "./Header"
 import InstantScrollOnNavigate from "./InstantScrollOnNavigate"
@@ -118,14 +118,6 @@ export default function SiteLayout() {
     [site],
   )
 
-  // Bag and Checkout keep the phone WhatsApp action in the page, below their
-  // content, so it never floats over checkout, submit, quantity or remove.
-  const sitePage = stripLocale(page)
-  const dockWhatsApp =
-    sitePage === paths.cart ||
-    sitePage === paths.checkout ||
-    sitePage.startsWith("/order/")
-
   return (
     <>
       <MetaPageView path={pathname} />
@@ -149,12 +141,15 @@ export default function SiteLayout() {
         ) : (
           <Outlet />
         )}
-        {dockWhatsApp && (
-          <div className="mobile-whatsapp-dock">
-            <MobileWhatsApp docked />
-          </div>
-        )}
       </main>
+      {/* In the page, after its content: nothing floats over photos, prices,
+          fields or buttons. The header holds the one-tap WhatsApp button. */}
+      <div className="contact-dock">
+        <ContactLauncher
+          socialLinks={launcherSocialLinks}
+          newTabLabel={t.footer.social.newTab}
+        />
+      </div>
       <Footer
         brandName={brand.name}
         homeHref={brand.homeHref}
@@ -163,11 +158,6 @@ export default function SiteLayout() {
         socialLinks={site.socialLinks}
         newTabLabel={t.footer.social.newTab}
         legalLinks={site.legalLinks}
-      />
-      <ContactLauncher
-        socialLinks={launcherSocialLinks}
-        newTabLabel={t.footer.social.newTab}
-        docked={dockWhatsApp}
       />
       {/* Once per browser session, after the page has loaded. */}
       {!unknownLanguage && <OfferSpotlightGate />}

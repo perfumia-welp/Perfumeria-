@@ -45,7 +45,7 @@ export const perfumeConcentrationGuide: GuideContent = {
         // TODO(owner): the supplied longevity reads "Average 10" with no
         // unit. Do not assume hours. Replace null with the confirmed text
         // (in the style of "Average 6–10 hours") once the owner confirms it;
-        // until then the page shows "To be confirmed".
+        // until then the page leaves this value out.
         longevity: { value: null },
       },
       details:
@@ -100,6 +100,5 @@ export const perfumeConcentrationGuide: GuideContent = {
   },
   chrome: {
     meta: "3 Concentration Levels",
-    unconfirmed: "To be confirmed",
   },
 }

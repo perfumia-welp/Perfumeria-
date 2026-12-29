@@ -661,3 +661,284 @@ describe("switched off or broken", () => {
     assert.ok(logs.some((entry) => /page html/i.test(entry.message)))
   })
 })
+
+describe("the highest discount for the Home offer panel", () => {
+  const MINUTE = 60_000
+  const before10 = row(300, { price_before_discount: 1000, price_after_discount: 900 })
+  // Box / no box: the card shows the cheaper option's own discount (35%), not the list's.
+  const boxed = row(310, { product_type: 1382, is_variation_available: true, price_before_discount: 1000, price_after_discount: 650 })
+  const boxOptions = (before = 1000, after = 650) => [{
+    id: 7, name: "اختر", is_required: true, is_main_price: true,
+    options: [
+      { id: 71, name: "بالعلبة", price_before_discount: 1100, price_after_discount: 990 },
+      { id: 72, name: "بدون علبة", price_before_discount: before, price_after_discount: after },
+    ],
+  }]
+  const saleCatalog = (rows = [before10, boxed]) => ({ data: [{ name: "Men", products: [...men, ...rows] }, { name: "Women", products: women }] })
+  const reader = (options = () => boxOptions()) => async (id) => {
+    detailReads.push(id)
+    if (id === 310) return { ...boxed, variations: options() }
+    if (id === 200) return { ...women[0], variations: OPTIONS }
+    throw new ProductMissingError(id)
+  }
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
+  const sale = async (get) => {
+    const answer = await get("/api/sale-highlight")
+    assert.equal(answer.status, 200)
+    assert.equal(answer.headers.get("cache-control"), "no-store")
+    return JSON.parse(answer.html)
+  }
+
+  test("is the highest card discount, box / no-box prices included", async () => {
+    const get = await start({ body: saleCatalog(), detail: reader(), warm: true })
+    assert.deepEqual(await sale(get), { status: "ready", percentage: 35 })
+  })
+
+  test("is unknown, not guessed, until every option price has been read", async () => {
+    let release
+    const gate = new Promise((resolve) => (release = resolve))
+    const read = reader()
+    const get = await start({ body: saleCatalog(), detail: async (id) => (await gate, read(id)) })
+    assert.deepEqual(await sale(get), { status: "unknown" }, "10% is known, 35% is not yet")
+    release()
+    await settle()
+    assert.deepEqual(await sale(get), { status: "ready", percentage: 35 })
+  })
+
+  test("follows the company when the winning option's discount ends", async () => {
+    let clock = Date.now()
+    let options = boxOptions()
+    const get = await start({ body: saleCatalog(), detail: reader(() => options), now: () => clock, warm: true })
+    assert.equal((await sale(get)).percentage, 35)
+    options = boxOptions(null, 650)
+    clock += 3 * MINUTE
+    await sale(get)
+    await settle()
+    assert.deepEqual(await sale(get), { status: "ready", percentage: 10 })
+  })
+
+  test("is not shown from prices older than ten minutes", async () => {
+    let clock = Date.now()
+    let failing = false
+    const read = reader()
+    const get = await start({ body: saleCatalog(), now: () => clock, warm: true, detail: async (id) => {
+      if (failing) throw new Error("network")
+      return read(id)
+    } })
+    assert.equal((await sale(get)).percentage, 35)
+    failing = true
+    clock += 11 * MINUTE
+    assert.deepEqual(await sale(get), { status: "unknown" })
+  })
+
+  test("is withdrawn at once when the listed price changes", async () => {
+    let body = saleCatalog()
+    let release
+    let gate = Promise.resolve()
+    const read = reader()
+    const get = await start({ body: () => JSON.stringify(body), warm: true, detail: async (id) => (await gate, read(id)) })
+    assert.equal((await sale(get)).percentage, 35)
+    gate = new Promise((resolve) => (release = resolve))
+    body = saleCatalog([before10, { ...boxed, price_after_discount: 700 }])
+    assert.deepEqual(await sale(get), { status: "unknown" })
+    release()
+  })
+
+  test("is none when nothing is discounted", async () => {
+    const get = await start({ warm: true })
+    assert.deepEqual(await sale(get), { status: "none" })
+    assert.doesNotMatch((await get("/")).root, /class="sale-highlight/)
+  })
+
+  test("is unknown while the catalogue cannot be read", async () => {
+    const get = await start({ catalogError: new CatalogUnavailableError() })
+    assert.deepEqual(await sale(get), { status: "unknown" })
+  })
+
+  test("is unknown when page HTML is switched off", async () => {
+    const get = await start({ off: true })
+    assert.deepEqual(await sale(get), { status: "unknown" })
+  })
+
+  test("is re-read in the background only as it ages", async () => {
+    let clock = Date.now()
+    const catalog = { get: async () => ({ json: JSON.stringify(saleCatalog()), age: 0 }) }
+    const seoPages = createSeoPages({ bundle, clientAssets: {}, indexFile: path.join(distDir, "index.html"), catalog, getDetail: reader(), loadSupplemental: async () => ({ metadata: [], gallery: [] }), now: () => clock })
+    detailReads = []
+    await seoPages.refreshSale()
+    await settle()
+    assert.ok(detailReads.includes(310))
+    detailReads = []
+    clock += MINUTE
+    await seoPages.refreshSale()
+    await settle()
+    assert.deepEqual(detailReads, [], "still recent")
+    clock += 8 * MINUTE
+    await seoPages.refreshSale()
+    await settle()
+    assert.ok(detailReads.includes(310))
+  })
+
+  test("is in the Home page's HTML, in both languages", async () => {
+    const get = await start({ body: saleCatalog(), detail: reader(), warm: true })
+    for (const [url, text] of [["/", /Up to 35% Off/], ["/ar", /خصومات تصل إلى\s+35%/]]) {
+      const page = await get(url)
+      assert.match(page.text, text, url)
+      assert.match(page.root, /<script type="application\/json" id="server-sale">\{"status":"ready","percentage":35\}<\/script>/, url)
+    }
+  })
+
+  test("leaves the panel readable, with no figure, while unknown", async () => {
+    const get = await start({ body: saleCatalog(), detail: () => new Promise(() => {}), waitMs: 50 })
+    const page = await get("/")
+    assert.equal(page.status, 200)
+    const panel = page.root.slice(page.root.indexOf('class="sale-highlight'))
+    const shown = panel.slice(0, panel.indexOf("</section>")).replace(/<[^>]*>/g, "")
+    assert.match(shown, /Selected\s+Offers/)
+    assert.match(shown, /Shop the Offers/)
+    assert.doesNotMatch(shown, /%/)
+    assert.doesNotMatch(page.html, /is-pending/)
+    assert.doesNotMatch(page.html, /id="server-sale"/)
+  })
+})
+
+describe("nothing unfinished is shown", () => {
+  test("the guide leaves out what the owner has not confirmed, and keeps what is confirmed", async () => {
+    const get = await start()
+    for (const url of ["/guides/perfume-concentration", "/ar/guides/perfume-concentration"]) {
+      const page = await get(url)
+      assert.doesNotMatch(page.html, /To be confirmed/, url)
+      for (const fact of ["20%–30%", "15%–20%", "5%–15%", "Average 6–10 hours", "Average 2–6 hours"])
+        assert.ok(page.text.includes(fact), `${url} ${fact}`)
+      // Extrait's section has no longevity row at all; the other two do.
+      const terms = [...page.root.matchAll(/<dt[^>]*>([^<]*)<\/dt>/g)].map((m) => m[1])
+      assert.equal(terms.filter((term) => term === "Oil concentration").length, 3, url)
+      assert.equal(terms.filter((term) => term === "Longevity").length, 2, url)
+    }
+  })
+
+  test("the footer lists only pages that exist", async () => {
+    const get = await start()
+    for (const url of ["/", "/ar"]) {
+      const page = await get(url)
+      const footer = page.root.slice(page.root.indexOf('<footer class="site-footer"'))
+      assert.doesNotMatch(footer, /site-footer__placeholder/, url)
+      assert.doesNotMatch(footer.replace(/<[^>]*>/g, "|"), /\|(Ingredients|Stockists|Privacy|Terms|المكوّنات|المكونات|نقاط البيع|الموزعون|الخصوصية|الشروط|الشروط والأحكام)\|/, url)
+      assert.match(footer, /href="(\/ar)?\/guides\/perfume-concentration"/, url)
+    }
+  })
+})
+
+describe("search by the Arabic brand name", () => {
+  const names = ["Dior Sauvage Eau de Parfum", "Chanel No. 5 Eau de Parfum", "Lattafa Asad", "Yara Eau de Parfum", "VERSACE CRYSTAL NOIR", "Paco Rabanne 1 Million Parfum", "Olympéa Eau de Parfum", "Yves Saint Laurent Libre", "Emporio Armani In Love With You", "Armaf Odyssey Limoni"]
+  const body = { data: [{ name: "Men", products: [...men.slice(0, 14), ...names.map((name, i) => row(400 + i, { name }))] }] }
+  const FINDS = {
+    ديور: ["Dior Sauvage"],
+    شانيل: ["Chanel No. 5"],
+    شانل: ["Chanel No. 5"],
+    لطافة: ["Lattafa Asad", "Yara Eau de Parfum"],
+    لطافه: ["Lattafa Asad", "Yara Eau de Parfum"],
+    "فيرساتشى": ["VERSACE CRYSTAL"],
+    "فرزاتشي": ["VERSACE CRYSTAL"],
+    "باكو رابان": ["1 Million", "Olympéa"],
+    "ايف سان لوران": ["Yves Saint Laurent"],
+    "إيف سان لوران": ["Yves Saint Laurent"],
+    ارماني: ["Emporio Armani"],
+    أرماني: ["Emporio Armani"],
+    ارماف: ["Armaf Odyssey"],
+  }
+  test("finds that brand's products and no others, whatever the spelling", async () => {
+    const get = await start({ body })
+    for (const [query, expected] of Object.entries(FINDS)) {
+      const page = await get(`/ar/products?q=${encodeURIComponent(query)}`)
+      for (const name of names) {
+        const shouldShow = expected.some((part) => name.includes(part))
+        assert.equal(page.text.includes(name), shouldShow, `${query}: ${name}`)
+      }
+    }
+  })
+  test("still finds by the English name, in both languages", async () => {
+    const get = await start({ body })
+    for (const url of ["/products?q=dior", "/ar/products?q=dior"]) assert.match((await get(url)).text, /Dior Sauvage/, url)
+  })
+})
+
+describe("a box / no-box product's page before an option is picked", () => {
+  const boxed = row(310, { product_type: 1382, is_variation_available: true, price_before_discount: 1200, price_after_discount: 650 })
+  const body = { data: [{ name: "Men", products: men }, { name: "Women", products: [...women, boxed] }] }
+  const options = (before, after) => [{
+    id: 7, name: "اختر", is_required: true, is_main_price: true,
+    options: [
+      { id: 71, name: "بالعلبة", price_before_discount: 1200, price_after_discount: 990 },
+      { id: 72, name: "بدون علبة", price_before_discount: before, price_after_discount: after },
+    ],
+  }]
+  const priceOf = async (variations) => {
+    const get = await start({ body, detail: async (id) => (id === 310 ? { ...boxed, variations } : { ...women[0], variations: OPTIONS }) })
+    const page = await get("/products/product-310")
+    const block = /<p class="pdp__price[^"]*">([\s\S]*?)<\/p>/.exec(page.root)?.[1] ?? ""
+    return block.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()
+  }
+
+  test("shows the cheapest option's own discount and old price, as its card does", async () => {
+    const price = await priceOf(options(1000, 650))
+    assert.match(price, /−35%/)
+    assert.match(price, /From\s+EGP\s650/)
+    assert.match(price, /Original price:?\s*EGP\s1,000/)
+  })
+
+  test("shows no discount when the cheapest option has none", async () => {
+    const price = await priceOf(options(null, 650))
+    assert.doesNotMatch(price, /%|1,000|1,200/)
+    assert.match(price, /From\s+EGP\s650/)
+  })
+})
+
+describe("numbers keep their order on Arabic pages", () => {
+  test("the phone number on Contact reads left to right, also as a link", async () => {
+    const page = await (await start())("/ar/contact")
+    assert.match(page.root, /<a[^>]*href="tel:\+\d+"[^>]*><bdi dir="ltr">\+20[\d ]+<\/bdi><\/a>/)
+  })
+
+  test("a percentage inside an Arabic sentence is not flipped to %35", async () => {
+    const boxed = row(310, { price_before_discount: 1000, price_after_discount: 650 })
+    const get = await start({ body: { data: [{ name: "Men", products: [...men, boxed] }, { name: "Women", products: women }] }, warm: true })
+    const page = await get("/ar")
+    const panel = page.root.slice(page.root.indexOf('class="sale-highlight__terms"'))
+    assert.match(panel.slice(0, 200), /⁦35%⁩/)
+  })
+})
+
+describe("nothing is laid over photos, controls or text", () => {
+  const boxed = row(310, { price_before_discount: 1000, price_after_discount: 650, is_offer: true })
+  const body = { data: [{ name: "Men", products: [...men, boxed] }, { name: "Women", products: women }] }
+  const between = (html, from, to) => html.slice(html.indexOf(from), html.indexOf(to, html.indexOf(from) + from.length))
+
+  test("the contact actions sit in the page, at the end of the content, never floating over it", async () => {
+    const get = await start({ body })
+    for (const url of ["/", "/ar", "/products", "/ar/contact", "/products/product-100"]) {
+      const page = await get(url)
+      const dock = between(page.root, "</main>", "<footer")
+      assert.match(dock, /class="contact-dock"/, url)
+      assert.match(dock, /class="contact-launcher"/, url)
+      assert.equal(page.root.split('class="contact-launcher"').length, 2, url)
+    }
+  })
+
+  test("the header keeps WhatsApp one tap away, and holds the bag message", async () => {
+    const get = await start({ body })
+    for (const url of ["/", "/ar/products"]) {
+      const header = between((await get(url)).root, "<header", "</header>")
+      assert.match(header, /<a[^>]*class="[^"]*header-chat[^"]*"[^>]*href="https:\/\/wa\.me\/\d+"|<a[^>]*href="https:\/\/wa\.me\/\d+"[^>]*class="[^"]*header-chat/, url)
+      assert.match(header, /<div class="bag-notice" role="status"><\/div>/, url)
+    }
+  })
+
+  test("a card's Add to Bag is below the photo, not on it", async () => {
+    const page = await (await start({ body }))("/")
+    const media = between(page.root, 'class="product-card__media"', 'class="product-card__details"')
+    assert.ok(media.length > 0)
+    assert.doesNotMatch(media, /product-card__add\b/)
+    assert.match(page.root, /class="product-card__add"/)
+  })
+})

@@ -32,7 +32,7 @@
 
 .product-card__media img {
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   transition: transform var(--duration-image) var(--ease-out);
   width: 100%;
 }
@@ -41,15 +41,13 @@
   transform: scale(1.025);
 }
 
+/* Under the price, never on the photograph. Its room is kept while hidden. */
 .product-card__add {
   background: var(--color-text);
-  bottom: var(--space-12);
   color: var(--color-bg);
   font-size: var(--text-sm);
-  inset-inline-start: var(--space-12);
   opacity: 0;
   padding: 13px 18px;
-  position: absolute;
   transform: translateY(8px);
   transition:
     opacity var(--duration-base) ease,
@@ -62,7 +60,7 @@
   transform: translateY(0);
 }
 
-/* The focus ring sits on the dark button, over the photograph. */
+/* The focus ring sits inside the dark button. */
 .product-card__add:focus-visible {
   outline-color: var(--color-bg);
   outline-offset: -4px;
@@ -304,8 +302,10 @@
   display: block;
 }
 
-.product-card__add {
-  z-index: 2;
+/* The photograph starts below the index and percentage, and is shown whole. */
+.product-card__media .product-card__image-link {
+  overflow: hidden;
+  top: 46px;
 }
 
 .product-card__link {
@@ -359,6 +359,12 @@
 
 .product-card--packshot:hover .product-card__stage--photo img {
   transform: scale(1.02);
+}
+
+/* Catalogue card: the photograph also starts below the index, percentage and heart. */
+.product-card--packshot .product-card__stage--photo img {
+  height: calc(91% - max(13%, 48px));
+  top: max(13%, 48px);
 }
 
 /*
@@ -494,6 +500,13 @@
   --sale-row-end: 48px;
 }
 
+.product-card__sale-row--packshot {
+  --sale-row-inset: var(--space-16);
+  --sale-row-index-top: var(--space-16);
+  --sale-row-badge-top: var(--space-12);
+  --sale-row-end: 49px;
+}
+
 .product-card__sale-row--dossier {
   --sale-row-inset: 16px;
   --sale-row-index-top: 17px;
@@ -507,69 +520,18 @@
     padding: 1px 6px;
   }
 
+  .product-card__sale-row--packshot {
+    --sale-row-inset: var(--space-12);
+    --sale-row-index-top: var(--space-12);
+    --sale-row-badge-top: var(--space-8);
+    --sale-row-end: 46px;
+  }
+
   .product-card__sale-row--scent {
     --sale-row-inset: var(--space-12);
     --sale-row-index-top: 15px;
     --sale-row-badge-top: var(--space-8);
     /* Heart: 44px target at the corner, plus a 2px gap. */
     --sale-row-end: 46px;
-  }
-}
-
-/*
- * Catalogue card (packshot): the percentage sits inside the photograph, in
- * its top-left corner, in both languages. The photo is drawn whole inside a
- * fixed frame (object-fit: contain), so its visible corner depends on its
- * shape: --photo-ratio (width / height, set once the photo loads; square
- * until then) gives the drawn size. Lengths are in stage widths (cqw).
- */
-.product-card--packshot .product-card__stage {
-  container-type: inline-size;
-}
-
-.product-card__photo-badge {
-  /* Cut-out bottle: centred, standing on the stage floor (bottom aligned). */
-  --frame-x: 22cqw;
-  --frame-y: 42.5cqw;
-  --frame-w: 56cqw;
-  --frame-h: 65cqw;
-  --frame-align: 1;
-  --photo-w: min(var(--frame-w), var(--frame-h) * var(--photo-ratio, 1));
-  --photo-h: min(var(--frame-h), var(--frame-w) / var(--photo-ratio, 1));
-  --badge-inset: var(--space-8);
-  --badge-top: calc(
-    var(--frame-y) + (var(--frame-h) - var(--photo-h)) * var(--frame-align) +
-      var(--badge-inset)
-  );
-  left: calc(var(--frame-x) + (var(--frame-w) - var(--photo-w)) / 2 + var(--badge-inset));
-  pointer-events: none;
-  position: absolute;
-  top: var(--badge-top);
-  z-index: 2;
-}
-
-/* Company photograph: the frame of .product-card__stage--photo img, centred. */
-.product-card__stage--photo .product-card__photo-badge {
-  --frame-x: 8cqw;
-  --frame-y: 16.25cqw;
-  --frame-w: 84cqw;
-  --frame-h: 97.5cqw;
-  --frame-align: 0.5;
-}
-
-/* Arabic: the heart holds the stage's top-left corner; stay below it (8px + 40px + 4px). */
-[dir="rtl"] .product-card__photo-badge {
-  top: max(var(--badge-top), 52px);
-}
-
-@media (max-width: 767px) {
-  .product-card__photo-badge {
-    --badge-inset: 6px;
-    padding: 1px 6px;
-  }
-
-  /* Heart: 4px inset + 40px target, plus a 4px gap. */
-  [dir="rtl"] .product-card__photo-badge {
-    top: max(var(--badge-top), 48px);
   }
 }

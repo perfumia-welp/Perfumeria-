@@ -1,5 +1,9 @@
 import type { Messages } from "../messages"
 
+/** Left-to-right isolate (LRI … PDI): "35%" must not turn into "%35" inside Arabic text. */
+const ltr = (value: string) =>
+  `${String.fromCharCode(0x2066)}${value}${String.fromCharCode(0x2069)}`
+
 export default {
   hero: {
     eyebrow: "المجموعة المميّزة",
@@ -59,10 +63,12 @@ export default {
     lead: "خصومات تصل إلى",
     figure: (percentage: number) => `${percentage}%`,
     trail: "",
+    plainLead: "عروض",
+    plainFigure: "مختارة",
     description: "اكتشف أسعارًا مميزة على مجموعة مختارة من العطور.",
     cta: "تسوق العروض",
     eyebrow: "عروض خاصة",
-    discountLabel: (percentage: number) => `استمتع بخصم يصل إلى ${percentage}%`,
+    discountLabel: (percentage: number) => `استمتع بخصم يصل إلى ${ltr(`${percentage}%`)}`,
     noCode: "بدون كود خصم",
     caption: "تركيبات مختارة",
     mediaAlt: "زجاجة عطر تحت ضوء مسلّط على مسرح داكن، يتطاير حولها غبار ذهبي",
@@ -90,7 +96,7 @@ export default {
       trail: "",
       headline: ["عطور مختارة.", "بأسعار ", "خاصة."],
       description: (percentage: number) =>
-        `اكتشف عطورًا مختارة بخصم يصل إلى ${percentage}%.`,
+        `اكتشف عطورًا مختارة بخصم يصل إلى ${ltr(`${percentage}%`)}.`,
       cta: "اكتشف العروض",
     },
     controls: "التحكم في العروض",

@@ -88,13 +88,6 @@ html:lang(ar) .auth-intro h1 { letter-spacing: 0; line-height: 1.25; }
 html:lang(ar) .auth-intro .eyebrow, html:lang(ar) .password-field__toggle { letter-spacing: 0; }
 [dir="rtl"] .password-field__toggle { padding: 0 var(--space-12) 0 0; }
 
-/*
- * Split layout (≥1024px): the composition is centred in the space above the
- * fixed "Need help?" launcher, so the last link never sits underneath it.
- */
-@media (min-width: 1024px) {
-  .auth-panel { padding-bottom: calc(var(--launcher-avatar) + var(--launcher-bottom) + 8px); }
-}
 @media (min-width: 1024px) and (max-width: 1199px) {
   .auth-page { grid-template-columns: minmax(0, 43fr) minmax(0, 57fr); }
   .auth-panel { padding-inline: 48px; }

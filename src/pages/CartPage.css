@@ -341,10 +341,7 @@
 
 /* Minimum order: shown under the button only after a Checkout attempt. */
 .order-summary__minimum {
-  /* Scrolled into view clear of the fixed "Need help?" launcher. */
-  scroll-margin-bottom: calc(
-    var(--launcher-avatar) + var(--launcher-bottom) + var(--space-16)
-  );
+  scroll-margin-bottom: var(--space-16);
 }
 
 .order-summary__minimum p {

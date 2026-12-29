@@ -76,7 +76,9 @@
   /* Layout */
   --container-max: 1296px;
   --gutter: var(--space-64);
-  --header-height: 84px;
+  --header-row: 84px;
+  /* The header plus its passing message, when one shows (Header.tsx). */
+  --header-height: calc(var(--header-row) + var(--notice-height, 0px));
 
   /* Borders */
   --border-hairline: 1px solid var(--color-border);
@@ -126,7 +128,7 @@
 @media (max-width: 767px) {
   :root {
     --gutter: 20px;
-    --header-height: 70px;
+    --header-row: 70px;
     --launcher-size: 54px;
     --launcher-avatar: 62px;
     --launcher-inset: 16px;

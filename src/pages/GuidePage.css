@@ -124,18 +124,6 @@ html:has(.guide-page) {
   margin-top: var(--space-8);
 }
 
-/* A value the owner has not confirmed yet: plainly marked, never a guess. */
-.guide-fact__pending {
-  border: 1px dashed var(--color-border-strong);
-  color: var(--color-text-muted);
-  display: inline-block;
-  font-size: var(--text-2xs);
-  letter-spacing: 0.16em;
-  line-height: 1;
-  padding: 8px 10px;
-  text-transform: uppercase;
-}
-
 /* At a glance */
 
 .guide-table {
@@ -387,6 +375,11 @@ html:has(.guide-page) {
     padding: 0;
   }
 
+  /* A value that is not shown takes no label either. */
+  .guide-table tbody td.guide-fact--empty {
+    display: none;
+  }
+
   .guide-table__entry {
     grid-column: 1 / -1;
     margin-bottom: var(--space-24);
@@ -452,7 +445,7 @@ html:lang(ar) .guide-page__content[lang="en"] :is(.eyebrow, .guide-section__numb
   text-transform: uppercase !important;
 }
 
-html:lang(ar) .guide-page__content[lang="en"] :is(.page-intro__meta, .guide-table thead th, .guide-facts dt, .guide-fact__pending),
+html:lang(ar) .guide-page__content[lang="en"] :is(.page-intro__meta, .guide-table thead th, .guide-facts dt),
 html:lang(ar) .guide-page__content[lang="en"] .guide-table td::before {
   letter-spacing: 0.16em !important;
   text-transform: uppercase !important;

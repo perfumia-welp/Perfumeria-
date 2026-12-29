@@ -1,9 +1,11 @@
 import test from "node:test"
 import assert from "node:assert/strict"
+import fs from "node:fs"
 import { applySelection, isUnisexCategory, optionPriceRange, normalizeImageUrl, normalizeProduct, normalizeVariations, localizedText, optionLabel } from "../../src/services/products/adapter.ts"
 import { createProductRepository, parseProductSource } from "../../src/services/products/repository.ts"
 import { featuredOrder, merchandisingTier, offerCarousel } from "../../src/services/products/merchandising.ts"
 import { parseSizeMl } from "../../src/services/products/size.ts"
+import { cleanProductText } from "../../src/services/products/productText.ts"
 import { createCatalogHandler } from "../../supabase/functions/company-catalog/handler.ts"
 import { pairControls } from "../../src/lib/controlPairs.ts"
 import { cardSale, cheapestOptionSale, highestSalePercentage, productSale } from "../../src/lib/productSale.ts"
@@ -741,4 +743,52 @@ test("unisex: only from a classification (metadata, audited list, or a Welp type
   assert.equal(normalizeProduct({ ...row, name: "Unisex Oud" }, config, "en").gender, "women")
   // Our Supabase metadata (owner-controlled) can classify a product as unisex.
   assert.equal(normalizeProduct(row, config, "en", { business_id: 84116, product_id: 19, gender: "unisex" }).gender, "unisex")
+})
+
+test("shown descriptions lose item codes and stray asterisks, and nothing else", () => {
+  const cases = [
+    // Real shapes from the company catalogue.
+    ["*Bottle Size*: 100ml / 3.4 fl. ozitem26336💛Available now at Perfumira", "Bottle Size: 100ml / 3.4 fl. oz💛Available now at Perfumira"],
+    ["Tagline: Power. Elegance. Divine Allure.\nitem 2699", "Tagline: Power. Elegance. Divine Allure."],
+    ["Perfumira\r\nitem26178\r\n💛 Shop now", "Perfumira\r\n💛 Shop now"],
+    ["ITEM 261", ""],
+    ["🌿 *Fragrance Notes:*- *Top Notes*: Lavender", "🌿 Fragrance Notes:- Top Notes: Lavender"],
+    ["* ELEGANT • MAGNETIC\r\n* BOLD • SMOOTH", "• ELEGANT • MAGNETIC\r\n• BOLD • SMOOTH"],
+    ["Discover *Kayali Lovefest Burning Cherry | 48* - juicy", "Discover Kayali Lovefest Burning Cherry | 48 - juicy"],
+    ["100ml* \uFEFF\uFEFFMusk", "100ml Musk"],
+    ["🖤*Available now at Perfumira", "🖤Available now at Perfumira"],
+  ]
+  for (const [before, after] of cases) assert.equal(cleanProductText(before), after, JSON.stringify(before))
+})
+
+test("numbers and words that only look like codes or markers are kept", () => {
+  for (const text of [
+    "Set of 4*30ml",
+    "Creed Millésime 1849, L'Imperatrice 3",
+    "Every item 100ml in this box",
+    "One item 2 for gifting",
+    "Plain company text.\nSecond line.",
+    "عطر فاخر بحجم 100 مل",
+  ])
+    assert.equal(cleanProductText(text), text)
+})
+
+test("the cleaned text is what the product shows; the company's own text is left as it is", () => {
+  const description = "*Warm* amber.\nitem26336"
+  const p = normalize({ description })
+  assert.equal(p.description, "Warm amber.")
+  assert.equal(p.story.description, "Warm amber.")
+  assert.equal(p.translations.description.en, description)
+  const set = normalizeProduct({ ...row, product_type: 1684, description: "A *gift set* for her. item 2699" }, { ...config, giftSetProductTypes: [1684] }, "en")
+  assert.equal(set.description, "A perfume set for her.")
+})
+
+test("the Arabic interface addresses everyone and agrees with what it describes", () => {
+  const folder = new URL("../../src/i18n/ar/", import.meta.url)
+  const text = fs.readdirSync(folder).map((file) => fs.readFileSync(new URL(file, folder), "utf8")).join("\n")
+  // Imperatives and pronouns that speak to a woman only.
+  const feminine = text.match(/(?<![ء-ي])(اختاري|أضيفي|اكتشفي|تسوقي|تسوّقي|اضغطي|أدخلي|سجلي|سجّلي|تأكدي|تأكّدي|جرّبي|جربي|احصلي|استمتعي|اطلبي|تواصلي|راجعي|حاولي|احذفي|عزيزتي)(?![ء-ي])|كِ(?![ء-ي])|أنتِ/g)
+  assert.deepEqual(feminine ?? [], [])
+  // "الشحن" (shipping) is masculine.
+  assert.match(text, /calculatedAtCheckout: "يُحتسب عند إتمام الطلب"/)
 })

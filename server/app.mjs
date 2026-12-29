@@ -131,6 +131,11 @@ export function createApp({
       fail(res, 503, "catalog_unavailable")
     }
   })
+  // The highest discount a product card shows, for the Home offer panel and
+  // popup: our server works it out, so no visitor reads every option price.
+  api.get("/sale-highlight", async (req, res) => {
+    res.json(seoPages?.saleHighlight ? await seoPages.saleHighlight() : { status: "unknown" })
+  })
   // The Contact page's details. Public data only; shared caches may keep it
   // for 5 minutes (the server itself re-reads Welp every 15).
   api.get("/site-contact", async (req, res) => {

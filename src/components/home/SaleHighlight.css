@@ -99,11 +99,6 @@
   padding: var(--space-64) 9%;
 }
 
-/* Until the real percentage is known: the place is held, nothing is shown. */
-.sale-highlight__copy.is-pending > * {
-  visibility: hidden;
-}
-
 .sale-highlight__title {
   font-family: var(--font-display);
   font-size: clamp(52px, 5vw, 66px);
@@ -147,11 +142,6 @@
   padding: 15px 0;
   text-transform: uppercase;
   width: 100%;
-}
-
-.sale-highlight__link-placeholder {
-  display: block;
-  height: 30px;
 }
 
 /* Arabic: the headline lead is a full phrase in the Arabic display face. */

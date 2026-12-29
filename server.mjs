@@ -139,6 +139,8 @@ const seoPages =
     ? null
     : await loadSeoPages({ root, distDir, catalog, siteContact, log })
 void seoPages?.warm().catch(() => {})
+// The Home offer's figure stays ready: its option prices are re-read as they age.
+if (seoPages) setInterval(() => void seoPages.refreshSale(), 60_000).unref()
 
 const app = createApp({
   catalog,

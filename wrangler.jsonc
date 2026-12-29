@@ -1,6 +1,8 @@
 {
   // Cloudflare Workers Static Assets configuration for the Perfumira React/Vite SPA.
-  // Static only: no Worker script. Cloudflare serves the built files in ./dist.
+  // The preview address only redirects: deploy/cloudflare/previewRedirect.mjs sends
+  // every request to the same path on https://perfumira.net. Only Cloudflare reads
+  // this file; Hostinger runs server.mjs.
   //
   // Cloudflare build (Settings → Builds):
   //   Build command:  npm ci && npm run build
@@ -8,14 +10,18 @@
   // Build variables: VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, VITE_SITE_URL
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "perfumeria",
+  "main": "deploy/cloudflare/previewRedirect.mjs",
   "compatibility_date": "2026-10-19",
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
+    // The redirect answers before any built file does.
+    "run_worker_first": true,
     // React Router deep links (/products/…, /ar/…, /account/orders) fall back
     // to index.html with a 200 instead of a 404.
     "not_found_handling": "single-page-application"
   },
-  // Keep the temporary client preview URL public (perfumeria.<account>.workers.dev).
+  // Keep perfumeria.<account>.workers.dev on, so old preview links reach the live site.
   "workers_dev": true,
   "preview_urls": true
 }

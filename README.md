@@ -95,6 +95,8 @@ Hosts that ignore `.htaccess` need an equivalent "rewrite to /index.html" rule.
 ### Search engines (SEO)
 
 - **Site address:** canonical, hreflang, Open Graph and sitemap URLs use the production domain `https://perfumira.net` (`src/config/site.ts`). Set `VITE_SITE_URL=https://perfumira.net` in Hostinger before the build; it overrides the default. Never point it at localhost or a tunnel.
+- **One address:** pages on `www.perfumira.net` answer 301 to the same path and query on `https://perfumira.net` (`server/canonicalHost.mjs`). `/api` and real files are never redirected; put any payment callback or webhook under `/api`.
+- **Google Search Console:** `public/googlecc6a1b5cc9f102a6.html` proves the site is ours. Never delete, rename or edit it: Google checks it again from time to time.
 - **Sitemap:** `npm run build` first runs `scripts/seo/generate-sitemap.mjs` (the `prebuild` script). It reads the live catalogue and writes `public/sitemap.xml` and the `Sitemap:` line of `public/robots.txt`. If the catalogue cannot be read, the existing sitemap is kept and the build continues. Run it on its own with `npm run seo:sitemap`. Arabic product URLs are listed only once a product has our own Arabic name in Supabase `product_metadata`.
 - **robots.txt:** `public/robots.txt` allows everything and points to the sitemap. Private pages (bag, checkout, account, sign-in, password pages, wishlist) and search results are kept out of results by a `noindex` robots meta tag on the page itself, not by robots.txt.
 - **Indexing switch:** `.figma/make/site.json` → `robots.index` must stay `true` for the production site. `false` adds `noindex, nofollow` to every page and a `Disallow: /` robots.txt. Use it only for a private staging host.
@@ -148,6 +150,7 @@ Project: the Perfumeria Supabase project (its URL is given by `VITE_SUPABASE_URL
 - `src/` app source (`config/`, `services/`, `i18n/en|ar`, `pages/`, `components/`)
 - `public/` static files copied into `dist/` (images, videos, `.htaccess`)
 - `deploy/cloudflare/_headers` Cloudflare preview headers (noindex, caching), added to `dist/` only by Cloudflare builds (`WORKERS_CI=1`, or `DEPLOY_TARGET=cloudflare` for a manual `wrangler deploy`), never to the Hostinger build
+- `deploy/cloudflare/previewRedirect.mjs` the Cloudflare Worker (`wrangler.jsonc`) that sends every address on the old preview (`*.workers.dev`) to the same one on `https://perfumira.net` with a 302. Hostinger never runs it
 - `supabase/` migrations and (undeployed) Edge Functions
 - `scripts/audit/` regression audits and tests
 - `docs/`, `FRONTEND_HANDOFF.md` architecture and handoff notes

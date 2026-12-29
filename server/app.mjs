@@ -2,6 +2,7 @@ import express from "express"
 import { rateLimit } from "express-rate-limit"
 import fs from "node:fs"
 import path from "node:path"
+import { canonicalRedirect } from "./canonicalHost.mjs"
 import { buildContactEmail, validateContact } from "./contact.mjs"
 import { NewsletterError, validateNewsletter } from "./newsletter.mjs"
 import { securityHeaders } from "./securityHeaders.mjs"
@@ -303,6 +304,13 @@ export function createApp({
     // real 404, never the HTML page served as JavaScript or CSS.
     if (req.path.startsWith("/assets/") || FILE_EXTENSION.test(req.path))
       return res.status(404).type("text/plain").send("Not found")
+    // www.perfumira.net pages move to https://perfumira.net. Never cached, so
+    // no proxy can hand the redirect to anyone else.
+    const canonical = canonicalRedirect(req)
+    if (canonical) {
+      res.setHeader("Cache-Control", "no-store")
+      return res.redirect(301, canonical)
+    }
     if (!fs.existsSync(indexFile))
       return res.status(503).type("text/plain").send("Site is being updated.")
     if (seoPages && (await seoPages(req, res))) return

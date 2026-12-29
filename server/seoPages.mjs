@@ -24,6 +24,8 @@ import { inlineHashes } from "./securityHeaders.mjs"
 
 /** How long a page waits for data it needs. After this: 503, or the page without the extra data. */
 const WAIT_MS = 8000
+/** How long the server's start waits for the page renderer. After this it starts without it. */
+const LOAD_WAIT_MS = 10_000
 /** Box / no-box prices make a product page better but are not needed to show it. */
 const OPTIONS_WAIT_MS = 4000
 const DETAIL_FRESH_MS = 2 * 60 * 1000
@@ -452,11 +454,12 @@ function sitemapProducts(distDir) {
   }
 }
 
-/** The page renderer of this build, or null (logged) when the build has none. */
-export async function loadSeoPages({ root, distDir, catalog, siteContact, log }) {
+/** The page renderer of this build, or null (logged) when it is missing, broken or does not finish loading. */
+export async function loadSeoPages({ root, distDir, catalog, siteContact, log, loadWaitMs = LOAD_WAIT_MS }) {
   try {
     const folder = path.join(root, "build")
-    const bundle = await import(pathToFileURL(path.join(folder, "seo", "entry.js")).href)
+    const bundle = await within(import(pathToFileURL(path.join(folder, "seo", "entry.js")).href), loadWaitMs)
+    if (bundle === TIMED_OUT) throw new Error("the page renderer did not finish loading")
     const clientAssets = assetsReader(path.join(folder, "client-assets.json"))
     return createSeoPages({
       bundle,
@@ -468,7 +471,7 @@ export async function loadSeoPages({ root, distDir, catalog, siteContact, log })
       log,
     })
   } catch (error) {
-    log("Page HTML is off: this build has no page renderer", { category: "seo_html", code: error?.code, message: String(error?.message).slice(0, 200) })
+    log("Page HTML is off: this build has no working page renderer", { category: "seo_html", code: error?.code, message: String(error?.message).slice(0, 200) })
     return null
   }
 }

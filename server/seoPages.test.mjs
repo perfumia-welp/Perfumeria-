@@ -634,6 +634,25 @@ describe("switched off or broken", () => {
     assert.match(await html(), /FaqPage-newer\.css/)
   })
 
+  test("a missing, broken or stuck page renderer never keeps the server from starting", { timeout: 10_000 }, async () => {
+    const damage = {
+      missing: null,
+      throws: 'throw new Error("broken build")',
+      "half written": "export const describePage = (",
+      stuck: "await new Promise(() => {})",
+    }
+    for (const [name, code] of Object.entries(damage)) {
+      const site = path.join(temp, `damaged-${name.replace(" ", "-")}`)
+      fs.mkdirSync(path.join(site, "build", "seo"), { recursive: true })
+      fs.writeFileSync(path.join(site, "build", "client-assets.json"), "{}")
+      if (code) fs.writeFileSync(path.join(site, "build", "seo", "entry.js"), code)
+      const messages = []
+      const pages = await loadSeoPages({ root: site, distDir, catalog: {}, log: (message) => messages.push(message), loadWaitMs: 200 })
+      assert.equal(pages, null, name)
+      assert.match(messages.join(), /Page HTML is off/, name)
+    }
+  })
+
   test("a rendering error falls back to today's page", async () => {
     const get = await start({ bundleOverride: { ...bundle, renderPage: async () => { throw new Error("boom") } } })
     const page = await get("/returns")

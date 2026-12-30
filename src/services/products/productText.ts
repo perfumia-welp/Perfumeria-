@@ -12,8 +12,8 @@ const CODE_LINE = new RegExp(String.raw`(^|\r?\n)[ \t]*${CODE}[ \t]*(?=\r?\n|$)`
 const CODE_INLINE = new RegExp(CODE, "gi")
 /** "* Item" lists keep their look, with a real bullet. */
 const BULLET = /(^|\r?\n)([ \t]*)\*(?=[ \t])/g
-/** Any other asterisk, except between two numbers ("4*30ml", "4 * 30ml"). */
-const STRAY = /(?<!\d[ \t]*)\*+|\*+(?![ \t]*\d)/g
+/** Any other asterisk, except between two numbers ("4*30ml", "4 * 30ml", "٤*٣٠"). */
+const STRAY = /(?<!\p{Nd}[ \t]*)\*+|\*+(?![ \t]*\p{Nd})/gu
 
 export function cleanProductText(text: string): string {
   return text

@@ -148,7 +148,9 @@ export default function ProductCard({
           {details && <p>{details}</p>}
         </div>
         <ProductPrice product={product} className="product-card__price" salePresentation optionSale />
-        {needsOptionChoice(product) ? (
+        {!product.inStock ? (
+          <span className="product-card__unavailable">{t.product.outOfStock}</span>
+        ) : needsOptionChoice(product) ? (
           <AppLink
             className="product-card__add"
             href={href}

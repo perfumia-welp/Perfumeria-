@@ -759,6 +759,23 @@ describe("the highest discount for the Home offer panel", () => {
     release()
   })
 
+  test("does not ask again at once for a detail that disagrees with the list", async () => {
+    let clock = Date.now()
+    const read = reader()
+    const get = await start({ body: saleCatalog(), now: () => clock, warm: true, detail: async (id) => {
+      const row = await read(id)
+      return id === 310 ? { ...row, price_after_discount: 1 } : row
+    } })
+    detailReads = []
+    assert.deepEqual(await sale(get), { status: "unknown" })
+    await settle()
+    assert.deepEqual(detailReads, [])
+    clock += MINUTE
+    await sale(get)
+    await settle()
+    assert.deepEqual(detailReads, [310])
+  })
+
   test("is none when nothing is discounted", async () => {
     const get = await start({ warm: true })
     assert.deepEqual(await sale(get), { status: "none" })

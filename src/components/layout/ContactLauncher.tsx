@@ -274,7 +274,7 @@ function MobileWhatsApp() {
   const copy = t.contactLauncher
   return (
     <a
-      className="mobile-whatsapp mobile-whatsapp--docked"
+      className="mobile-whatsapp"
       href={whatsappChatUrl}
       target="_blank"
       rel="noopener noreferrer"

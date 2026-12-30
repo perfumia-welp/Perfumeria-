@@ -16,6 +16,11 @@
   --panel-gap: 14px;
   --panel-width: min(340px, calc(100vw - 2 * var(--launcher-inset)));
   position: relative;
+  /* It scrolls with the page, so closed it passes under the sticky header. */
+  z-index: calc(var(--z-header) - 1);
+}
+
+.contact-launcher.is-open {
   z-index: var(--z-launcher);
 }
 

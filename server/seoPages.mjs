@@ -387,7 +387,12 @@ export function createSeoPages({
       const held = details.get(id)
       return held && (!held.row || agrees(held.row, rows.get(id))) ? now() - held.at : Infinity
     }
-    const reread = (id) => void refreshDetail(id).catch(() => {})
+    // A detail just read that still disagrees with the list is not asked for
+    // again at once: this runs for every visitor, and orders use the same API.
+    const reread = (id) => {
+      const held = details.get(id)
+      if (!held || now() - held.at >= DETAIL_RETRY_MS) void refreshDetail(id).catch(() => {})
+    }
     let waiting = false
     for (const id of bundle.saleCandidates(data)) {
       const age = ageOf(id)

@@ -767,6 +767,7 @@ test("numbers and words that only look like codes or markers are kept", () => {
   for (const text of [
     "Set of 4*30ml",
     "Set of 4 * 30ml",
+    "مجموعة ٤*٣٠ مل",
     "Creed Millésime 1849, L'Imperatrice 3",
     "Every item 100ml in this box",
     "One item 2 for gifting",

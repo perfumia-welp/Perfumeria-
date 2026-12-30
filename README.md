@@ -79,6 +79,7 @@ Copy `.env.example` to `.env.local` for local work. `.env.local` is git-ignored 
 - **Privacy:** the server renders every page for a signed-out visitor with an empty bag, from the address and the public catalogue only. It reads no cookie or sign-in, and keeps no rendered page.
 - **Switch:** `SEO_HTML=off` and a restart. The startup log says `page HTML on` or `off`.
 - **Safety net:** if `build/seo` is missing or a page fails to render, that request gets `index.html` with 200 and the reason is logged.
+- **Home offer figure:** the server works out the highest current discount from the list and the option details (`saleHighlight` in `server/seoPages.mjs`), puts it in the page and answers `GET /api/sale-highlight`. A detail older than 10 minutes is not used. Without the figure (the Vite dev and preview servers, or `SEO_HTML=off`) the panel says "Selected Offers".
 - **Copied files:** `src/foundation/` holds unchanged copies from LUX Foundation; `SOURCE.json` has the commit and checksums.
 
 ### Deep links (static hosting)

@@ -4,6 +4,12 @@ Short record of where the work stands. Update it with each phase.
 
 ## Now
 
+- **Client fixes, round 1:** built on `feature/client-fixes` (from `origin/main` af3ebb4) and approved as one push to `main`. If `origin/main` contains this line, that push was made. The results of its live checks are not in this file, which was committed before the push. Items are from the live-site list of 2026-12-29:
+  - 1: the Home offer panel shows at once; the server works out the figure. 2: Arabic numbers keep their order. 4: item codes and stray asterisks are removed where product text is shown (company data unchanged).
+  - 5, 16, 17: the sale badge and Add to Bag are off the photos, the chat button is at the end of each page with a WhatsApp icon in the header, and the bag message is a row under the header.
+  - 7: hidden until their pages exist: **Ingredients, Stockists, Privacy, Terms**. 8: the unconfirmed longevity of Extrait de Parfum is hidden.
+  - 9: Arabic brand names find the brand (`src/config/brandAliases.ts`, for the client to review). 13: the discount and old price show before an option is picked. 18: neutral Arabic wording.
+- **Previous release, one public address:** all live checks passed on 2026-12-29. The Google file and the www redirect were live 25 seconds after the push, the preview redirect after 64 seconds. No rollback.
 - **One public address:** built on `feature/one-address` (from `origin/main` 1507921) and approved on 2026-12-29 as one push to `main`. If `origin/main` contains this line, that push was made. This file was committed before the push, so the results of the live checks are not in it.
   - `www.perfumira.net` pages answer 301 to `https://perfumira.net`, same path and query (`server/canonicalHost.mjs`). `/api` and real files are never redirected.
   - The Google Search Console file `googlecc6a1b5cc9f102a6.html` is in `public/`. It has to stay there permanently.
@@ -17,6 +23,17 @@ Short record of where the work stands. Update it with each phase.
 
 ## Waiting for a decision
 
+- **Waiting for the client or for content work** (decided, not to be built yet):
+  - 3: the Arabic FAQ and guide are in English.
+  - 6: the "Grade A" stamp on the product photos.
+  - 10: a "Pour Homme" product listed under Women.
+  - 11: a 100 ml label on an 80 ml photo.
+  - 12: duplicate product names.
+  - 14: the About page says "450 fragrances".
+  - 15: the Arabic About page differs from the English.
+  - 19: the shared-link image is in English on Arabic pages.
+- **Arabic brand names:** the client to review the list in `src/config/brandAliases.ts`.
+- **Chat button:** it no longer floats. Say if it should float again; it covers text and fields when it does.
 - **Arabic product pages:** whether and how to make them indexable. They stay `noindex` until then.
 
 ## Later
@@ -25,6 +42,8 @@ Short record of where the work stands. Update it with each phase.
 
 ## Decisions
 
+- **Items 3, 6, 10, 11, 12, 14, 15 and 19** wait for the client or for content work.
+- **Client fixes, deploy:** one normal push to `main` if tests, build and review pass, never forced. One rollback push is approved, only if the site is down or cart or checkout breaks. No order is placed during checks.
 - **2026-12-29, one address:** the only public address is `https://perfumira.net`. The preview redirects to it.
 - **2026-12-28, foundation:** Perfumira copies small LUX Foundation files unchanged into `src/foundation/`, with the source commit and checksums in `SOURCE.json`. There is no foundation merge.
 - **2026-12-28, articles SQL:** the draft `articles.sql` is kept outside the repo, at `D:\Front-End\Work\LuxuryPerfume\drafts\perfumira-articles-DRAFT-not-applied.sql`. It has not been run. Articles and Supabase changes are not part of Phase 1.
@@ -50,11 +69,16 @@ Short record of where the work stands. Update it with each phase.
 - Accepted for now, fix later: if the merchant removes more than 20% of the products at once, home and listings answer 503 to search engines for an hour, and the hour starts again after a restart. Visitors still get the site. Redeploying ends it, because the build counts the products again.
 - Arabic product pages stay `noindex` until the product has an approved Arabic name.
 - For about a minute after a restart, some box / no-box product cards have no price in the HTML. The app shows it as before.
-- The figure in the home sale banner is filled in by the browser only.
+- The Home offer figure comes from the server. It needs `server.mjs` with page HTML on: the Vite dev and preview servers, and `SEO_HTML=off`, show "Selected Offers" without a figure, and the offer window has no sale slide.
+- For the figure, the server reads about 142 product details from the company again about every 8 minutes (about 18 a minute). Before, each visitor's browser read all of them.
+- While the "added to your bag" message shows (about 2 seconds, 5 for a guest whose bag is not saved), the page moves down by its height.
+- Arabic search knows brand names only, not product names or words such as "عطر".
+- `scripts/audit/sale-ui.mjs` needs a preview build (`VITE_ENABLE_DESIGN_PREVIEW=true`). Its Home step finds none of its test products; the other 824 checks passed with that step left out.
 - The unpushed work on the local `main` also changes `server.mjs`, `server/app.mjs` and `package.json`. Expect to reconcile them when merging.
 
 ## Rollback
 
+- **Client fixes, round 1:** a new commit on `main` with exactly the files of af3ebb4 (keeps the www redirect and the Google file). Prepared locally as the branch `rollback/client-fixes`. Never force push.
 - **One public address (2026-12-29):** a new commit on `main` that restores the files of 1507921, but keeps the Google file. One rollback push is approved in advance, only if the site is down, loops, or cart or checkout breaks.
 - The points below are for the page HTML release before it.
 - No Hostinger access is needed: push a new commit on `main` that has exactly the files of 879beb8. It is prepared locally as the branch `rollback/seo-html`. Never force push. If `main` has moved on since, make a new one.

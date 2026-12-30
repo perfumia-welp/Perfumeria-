@@ -90,13 +90,12 @@ for (const [name, path] of Object.entries({
   check((await appLocation(p)) === path, `footer ${name}`, await appLocation(p))
 }
 await p.goto(BASE + "/", { waitUntil: "networkidle" })
-// Pages that do not exist yet are plain text in the footer, never links.
+// Pages that do not exist yet are left out of the footer.
 for (const name of ["Ingredients", "Stockists", "Privacy", "Terms"]) {
   const footer = p.locator("footer")
   check(
-    (await footer.getByRole("link", { name, exact: true }).count()) === 0 &&
-      (await footer.locator(".site-footer__placeholder", { hasText: name }).count()) === 1,
-    `footer placeholder ${name} is not a link`,
+    (await footer.getByText(name, { exact: true }).count()) === 0,
+    `footer leaves out ${name}`,
   )
 }
 check(

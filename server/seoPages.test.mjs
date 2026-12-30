@@ -731,6 +731,21 @@ describe("the highest discount for the Home offer panel", () => {
     assert.deepEqual(await sale(get), { status: "unknown" })
   })
 
+  test("is not shown from an old price of an option product the list does not mark as discounted", async () => {
+    let clock = Date.now()
+    let failing = false
+    // The list shows one price; only the option's own pair says it is discounted.
+    const unmarked = { ...boxed, price_before_discount: null }
+    const get = await start({ body: saleCatalog([before10, unmarked]), now: () => clock, warm: true, detail: async (id) => {
+      if (failing) throw new Error("network")
+      return id === 310 ? { ...unmarked, variations: boxOptions() } : reader()(id)
+    } })
+    assert.equal((await sale(get)).percentage, 35)
+    failing = true
+    clock += 11 * MINUTE
+    assert.deepEqual(await sale(get), { status: "unknown" })
+  })
+
   test("is withdrawn at once when the listed price changes", async () => {
     let body = saleCatalog()
     let release

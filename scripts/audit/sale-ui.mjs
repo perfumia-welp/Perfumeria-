@@ -27,23 +27,19 @@ function fixtures(origin) {
     { id: 10849, product_type: 1344, name: "ASAD ELIXIR EDP", description: "Lattafa Asad Elixir\r\n\r\nA rich and captivating fragrance.", price_before_discount: 1500, price_after_discount: 1100, image: `${origin}/images/packshots/velvet-iris.webp`, is_available: true, is_variation_available: false, is_offer: false, offer_valid_from: null, offer_valid_to: null }]
 }
 /*
- * Where the percentage sits on a catalogue card: inside the photograph as
- * drawn (object-fit: contain, so a square or portrait photo leaves bands
- * inside its frame), measured against the heart and the index.
+ * Where the percentage sits on a catalogue card: in the card's top row, on
+ * the left in both languages, above the photograph and clear of the heart and
+ * the index.
  */
-const photoBadge = (locator) => locator.evaluate(el => {
+const topBadge = (locator) => locator.evaluate(el => {
   const box = r => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom })
-  const img = el.querySelector(".product-card__stage img"), f = img.getBoundingClientRect()
-  const ratio = img.naturalWidth / img.naturalHeight, frame = f.width / f.height
-  const w = ratio > frame ? f.width : f.height * ratio, h = ratio > frame ? f.width / ratio : f.height
-  const photoStage = !!el.querySelector(".product-card__stage--photo")
-  const left = f.left + (f.width - w) / 2, top = f.top + (photoStage ? (f.height - h) / 2 : f.height - h)
-  const badge = el.querySelector(".product-card__photo-badge"), s = getComputedStyle(badge)
+  const img = el.querySelector(".product-card__stage img")
+  const badge = el.querySelector(".product-card__sale-row .product-sale-badge"), s = getComputedStyle(badge)
   return {
     loaded: img.complete && img.naturalWidth > 0,
-    photo: { left, top, right: left + w, bottom: top + h },
+    stage: box(el.querySelector(".product-card__stage").getBoundingClientRect()),
+    image: box(img.getBoundingClientRect()),
     badge: box(badge.getBoundingClientRect()),
-    heart: box(el.querySelector(".product-card__wishlist .icon, .product-card__wishlist svg").getBoundingClientRect()),
     heartTarget: box(el.querySelector(".product-card__wishlist").getBoundingClientRect()),
     index: box(el.querySelector(".product-card__index").getBoundingClientRect()),
     shown: s.display !== "none" && s.visibility === "visible" && Number(s.opacity) === 1,
@@ -55,30 +51,24 @@ const loadPhoto = (locator) => locator.evaluate(async el => {
   el.scrollIntoView({ block: "center", behavior: "instant" })
   const img = el.querySelector(".product-card__stage img")
   if (!img.complete) await new Promise(resolve => { img.addEventListener("load", resolve, { once: true }); img.addEventListener("error", resolve, { once: true }) })
-  // The card learns the photo's shape on load and re-renders: wait for that, at most 3 s.
-  const stage = el.querySelector(".product-card__stage")
-  for (let i = 0; i < 180; i++) {
-    const set = parseFloat(stage.style.getPropertyValue("--photo-ratio"))
-    if (img.naturalWidth > 0 && Math.abs(set - img.naturalWidth / img.naturalHeight) < 0.01) break
-    await new Promise(requestAnimationFrame)
-  }
   await new Promise(requestAnimationFrame)
 })
-function checkPhotoBadge(r, tag, label, rtl) {
-  const inset = { left: r.badge.left - r.photo.left, top: r.badge.top - r.photo.top }
+function checkTopBadge(r, tag, label) {
   check(r.loaded && r.shown && r.text === "−27%", `${tag} ${label} −27% badge shown`)
-  check(r.badge.left >= r.photo.left && r.badge.top >= r.photo.top && r.badge.right <= r.photo.right && r.badge.bottom <= r.photo.bottom, `${tag} ${label} badge inside the drawn photo`)
-  check(inset.left >= 5 && inset.left <= 9 && r.badge.left - r.photo.left < (r.photo.right - r.photo.left) / 2, `${tag} ${label} badge on the photo's left edge (${inset.left.toFixed(1)}px in)`)
-  // Arabic: the heart holds the stage's top-left corner, so the badge may drop below it.
-  check(rtl ? inset.top >= 5 : inset.top >= 5 && inset.top <= 9, `${tag} ${label} badge at the photo's top (${inset.top.toFixed(1)}px in)`)
+  check(r.badge.left - r.stage.left < (r.stage.right - r.stage.left) / 2, `${tag} ${label} badge on the card's left`)
+  check(r.badge.top >= r.stage.top && r.badge.bottom <= r.image.top + 0.5, `${tag} ${label} badge above the photograph`)
   check(!overlaps(r.badge, r.heartTarget) && !overlaps(r.badge, r.index), `${tag} ${label} badge clear of heart target and index`)
 }
 async function pageAt(origin, width) {
   const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" })
+  // This checks card A (packshot). Listings show it only on a design-preview build
+  // (VITE_ENABLE_DESIGN_PREVIEW=true npm run build), by this stored choice.
+  await page.addInitScript(() => localStorage.setItem("perfumeria:dev-card", "current"))
   const products = fixtures(origin)
   await page.route("**/*", route => {
     const url = new URL(route.request().url())
-    if (url.origin === new URL(origin).origin) return route.continue()
+    // Our server's catalogue copy is real company data: the page must read the fixtures.
+    if (url.origin === new URL(origin).origin) return url.pathname.startsWith("/api/") ? route.abort() : route.continue()
     if (url.hostname === "api.welpstar.com") {
       const json = url.pathname.endsWith("all-products") ? { data: [{ name: "Men", products }] } : url.pathname.endsWith("products") ? { count: products.length, results: products } : { data: products.find(p => p.id === Number(url.pathname.split("/").pop())) }
       return route.fulfill({ json })
@@ -120,10 +110,10 @@ try {
     check(/^\d\d$/.test((await sale.locator(".product-card__index").innerText()).trim()) && await sale.locator(".product-card__index").isVisible(), `${tag} decorative index preserved`)
     check(await sale.locator(".product-price--sale > span").first().getAttribute("class") === "product-card__current-price" && await sale.locator("s").count() === 1, `${tag} selling price first, original struck through`)
     await loadPhoto(sale)
-    checkPhotoBadge(await photoBadge(sale), tag, "square photo:", locale === "ar")
+    checkTopBadge(await topBadge(sale), tag, "square photo:")
     const portrait = card(p, 27)
     await loadPhoto(portrait)
-    checkPhotoBadge(await photoBadge(portrait), tag, "portrait photo:", locale === "ar")
+    checkTopBadge(await topBadge(portrait), tag, "portrait photo:")
     const normalRects = await card(p, 19).evaluate(el => {
       const s = el.querySelector(".product-card__stage").getBoundingClientRect()
       const at = sel => { const r = el.querySelector(sel).getBoundingClientRect(); return { x: r.left - s.left, y: r.top - s.top, w: r.width, h: r.height } }
@@ -195,7 +185,7 @@ try {
     const real = card(p, 10849)
     check(await real.count() === 1 && /\bproduct-card--packshot\b/.test(await real.getAttribute("class")), `${tag} 10849 found by Products search, approved card A`)
     await loadPhoto(real)
-    checkPhotoBadge(await photoBadge(real), tag, "10849:", locale === "ar")
+    checkTopBadge(await topBadge(real), tag, "10849:")
     const realPrice = await real.locator(".product-card__price").evaluate((el, rtl) => {
       const current = el.querySelector(".product-card__current-price"), s = el.querySelector(".product-price__original s")
       const c = current.getBoundingClientRect(), o = s.getBoundingClientRect(), muted = getComputedStyle(s).color !== getComputedStyle(current).color
@@ -223,7 +213,10 @@ try {
     await p.goto(base + prefix + "/products/product-19", { waitUntil: "networkidle" })
     check(await p.locator(".pdp__price .product-sale-badge, .pdp__price s").count() === 0, `${tag} normal PDP has no sale UI`)
     await p.goto(base + prefix + "/products/product-21", { waitUntil: "networkidle" })
-    check(await p.locator(".pdp__price .product-sale-badge, .pdp__price s").count() === 0, `${tag} unselected range has no guessed discount`)
+    // Nothing picked: the cheapest option's own sale, as on its card.
+    const unselected = p.locator(".pdp__price")
+    await unselected.locator(".product-sale-badge").waitFor({ timeout: 10000 }).catch(() => {})
+    check(await unselected.locator(".product-sale-badge").innerText() === "−18%" && /1,100/.test(await unselected.locator("s").innerText()), `${tag} unselected range shows the cheapest option's own sale`)
     const options = p.locator("input[data-product-option]")
     await options.nth(0).check()
     check(await p.locator(".pdp__price .product-sale-badge").innerText() === "−18%" && await p.locator(".pdp__price s").count() === 1, `${tag} selected discounted option`)

@@ -19,7 +19,13 @@ import usePrefersReducedMotion from "@/hooks/usePrefersReducedMotion"
 import { useI18n } from "@/i18n/i18nContext"
 import { cardSale } from "@/lib/productSale"
 import { paths } from "@/router/paths"
-import { getCatalog, getProductDetail, productSource } from "@/services/catalog"
+import {
+  getCatalog,
+  getProductDetail,
+  loadProductDetail,
+  needsOptionChoice,
+  productSource,
+} from "@/services/catalog"
 import AppLink from "../ui/AppLink"
 import Icon from "../ui/Icon"
 import "./OfferSpotlight.css"
@@ -57,6 +63,17 @@ const ALL_PRODUCTS = [...BUY4_PRODUCTS, ...SALE_PRODUCTS]
 function useSpotlightProducts(list: SpotlightProduct[], onSale: boolean) {
   const { locale } = useI18n()
   const { version, complete } = useCatalogState()
+  // A box / no-box product's discount is only in its detail.
+  useEffect(() => {
+    if (productSource !== "live" || !complete || !onSale) return
+    for (const product of getCatalog())
+      if (
+        product.productId !== undefined &&
+        needsOptionChoice(product) &&
+        list.some((entry) => entry.productId === product.productId)
+      )
+        void loadProductDetail(product.productId).catch(() => {})
+  }, [list, onSale, complete])
   return useMemo(() => {
     if (productSource !== "live" || !complete) return []
     const catalog = getCatalog(locale)

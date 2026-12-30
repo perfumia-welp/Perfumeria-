@@ -397,6 +397,10 @@ export function createSeoPages({
     if (waiting) return SALE_UNKNOWN
     const { percentage, ids } = bundle.highestSale(data)
     for (const id of ids) if (rows.get(id)?.is_variation_available && ageOf(id) >= DETAIL_FRESH_MS) reread(id)
+    // An option can be discounted where the list shows no discount, so it is not
+    // a candidate above: its old price must not set the figure either.
+    if (ids.length && ids.every((id) => rows.get(id)?.is_variation_available && ageOf(id) >= DETAIL_MAX_STALE_MS))
+      return SALE_UNKNOWN
     return percentage === undefined ? { status: "none" } : { status: "ready", percentage }
   }
   const saleHighlight = async () => {

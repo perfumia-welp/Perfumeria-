@@ -6,14 +6,14 @@
  */
 
 /** "item26336", "item 2699": the word and its 3 to 6 digits. "item 100ml" is a size, not a code. */
-const CODE = String.raw`item[ \t]*[#:.\-]?[ \t]*\d{3,6}(?!\d)(?![ \t]*(?:ml|oz|g|%))`
+const CODE = String.raw`item[ \t]*[#:.\-]?[ \t]*\d{3,6}(?!\d)(?![ \t]*(?:(?:ml|oz|g)\b|%))`
 /** A code on a line of its own goes with that line. */
 const CODE_LINE = new RegExp(String.raw`(^|\r?\n)[ \t]*${CODE}[ \t]*(?=\r?\n|$)`, "gi")
 const CODE_INLINE = new RegExp(CODE, "gi")
 /** "* Item" lists keep their look, with a real bullet. */
 const BULLET = /(^|\r?\n)([ \t]*)\*(?=[ \t])/g
-/** Any other asterisk, except between two numbers ("4*30ml"). */
-const STRAY = /(?<!\d)\*+|\*+(?!\d)/g
+/** Any other asterisk, except between two numbers ("4*30ml", "4 * 30ml"). */
+const STRAY = /(?<!\d[ \t]*)\*+|\*+(?![ \t]*\d)/g
 
 export function cleanProductText(text: string): string {
   return text

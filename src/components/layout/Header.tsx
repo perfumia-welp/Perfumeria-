@@ -150,7 +150,7 @@ export default function Header({
       </div>
 
       <div ref={noticeRef} className="bag-notice" role="status">
-        {notice}
+        {notice && <span>{notice}</span>}
       </div>
 
       <SearchOverlay

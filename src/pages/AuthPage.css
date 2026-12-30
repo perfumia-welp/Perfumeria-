@@ -6,9 +6,6 @@
  */
 .auth-page { --auth-surface: var(--color-bg); --auth-frame-inset: clamp(16px, 1.7vw, 28px); background: var(--auth-surface); display: grid; grid-template-columns: minmax(0, 46fr) minmax(0, 54fr); min-height: calc(100svh - var(--header-height)); }
 
-/* A focused field is scrolled fully into view, clear of the fixed "Need help?" launcher at the bottom (the top already clears the sticky header site-wide). */
-html:has(.auth-page) { scroll-padding-bottom: calc(var(--launcher-avatar) + var(--launcher-bottom) + 8px); }
-
 /* Left: a framed still life, inset from the page edges so it reads as a print, never a stretched block. */
 .auth-editorial { box-sizing: border-box; min-height: 0; padding: var(--auth-frame-inset); padding-inline-end: 0; }
 .auth-editorial__frame { background: #e8dccb; height: 100%; isolation: isolate; overflow: hidden; position: relative; }

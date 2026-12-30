@@ -115,6 +115,7 @@ export default function ContactLauncher({
 
   const rootRef = useRef<HTMLElement>(null)
   const toggleRef = useRef<HTMLButtonElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
   const hoverTimer = useRef<number | undefined>(undefined)
   const panelId = useId()
   const headingId = useId()
@@ -126,6 +127,12 @@ export default function ContactLauncher({
   }, [])
 
   useEffect(() => () => window.clearTimeout(hoverTimer.current), [])
+
+  // The launcher is in the page, so the panel can open above the window's top.
+  // Once opened by a press (not a passing hover), it is scrolled into view.
+  useEffect(() => {
+    if (pinned) panelRef.current?.scrollIntoView({ block: "nearest" })
+  }, [pinned])
 
   useEffect(() => {
     if (!open) return
@@ -211,6 +218,7 @@ export default function ContactLauncher({
         </button>
 
         <div
+          ref={panelRef}
           id={panelId}
           className="contact-launcher__panel"
           role="group"

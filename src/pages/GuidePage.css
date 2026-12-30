@@ -4,11 +4,6 @@
  * and links back into the shop. Same grid and hairlines as Returns and FAQ.
  */
 
-/* Keyboard focus never scrolls the closing actions under the launcher. */
-html:has(.guide-page) {
-  scroll-padding-bottom: calc(var(--launcher-bottom) + var(--launcher-avatar));
-}
-
 .guide-page__notice {
   padding-top: var(--space-32);
 }

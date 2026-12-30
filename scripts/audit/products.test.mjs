@@ -757,6 +757,8 @@ test("shown descriptions lose item codes and stray asterisks, and nothing else",
     ["Discover *Kayali Lovefest Burning Cherry | 48* - juicy", "Discover Kayali Lovefest Burning Cherry | 48 - juicy"],
     ["100ml* \uFEFF\uFEFFMusk", "100ml Musk"],
     ["🖤*Available now at Perfumira", "🖤Available now at Perfumira"],
+    // A word that begins like a unit is not one.
+    ["item26336 Gift ready", "Gift ready"],
   ]
   for (const [before, after] of cases) assert.equal(cleanProductText(before), after, JSON.stringify(before))
 })
@@ -764,6 +766,7 @@ test("shown descriptions lose item codes and stray asterisks, and nothing else",
 test("numbers and words that only look like codes or markers are kept", () => {
   for (const text of [
     "Set of 4*30ml",
+    "Set of 4 * 30ml",
     "Creed Millésime 1849, L'Imperatrice 3",
     "Every item 100ml in this box",
     "One item 2 for gifting",

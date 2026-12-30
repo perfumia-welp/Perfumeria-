@@ -13,6 +13,11 @@
   text-align: center;
 }
 
-.bag-notice:not(:empty) {
+/*
+ * The padding is on the text's own element: a :not(:empty) rule is applied
+ * too late for Header.tsx, which measures the height as the message arrives.
+ */
+.bag-notice > span {
+  display: block;
   padding: 10px var(--gutter);
 }

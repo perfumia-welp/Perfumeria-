@@ -1,10 +1,5 @@
 /* Returns & Exchanges: editorial intro, the policy as numbered terms between hairlines, help. */
 
-/* Keyboard focus never scrolls the help actions under the launcher. */
-html:has(.returns-page) {
-  scroll-padding-bottom: calc(var(--launcher-bottom) + var(--launcher-avatar));
-}
-
 .returns-page .page-intro h1 {
   max-width: 11ch;
 }

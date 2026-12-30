@@ -60,11 +60,6 @@ html:lang(ar) .faq-page__content[lang="en"] .faq-closing__title {
   letter-spacing: -0.05em !important;
 }
 
-/* Keyboard focus never scrolls a question under the help launcher. */
-html:has(.faq-page) {
-  scroll-padding-bottom: calc(var(--launcher-bottom) + var(--launcher-avatar));
-}
-
 .faq-page__assistance {
   color: var(--color-text-muted);
   font-size: var(--text-body);
